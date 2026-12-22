@@ -2,8 +2,13 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, type Auth } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, type Firestore } from 'firebase/firestore';
 
+/**
+ * Pega aquí el firebaseConfig de tu proyecto «estudio»
+ * (Firebase › Configuración del proyecto › Tus apps › App web).
+ * Mientras esté vacío, la app funciona en «modo prueba» y guarda los datos solo en este dispositivo.
+ */
 export const firebaseConfig = {
-  apiKey: 'AIzaSyB3•••••••••••••••••••••••••••••••',
+  apiKey: 'AIzaSyB3AuCfifjnIP02UAROqc9LRh4IxaUVS1s',
   authDomain: 'estudio-efc65.firebaseapp.com',
   projectId: 'estudio-efc65',
   storageBucket: 'estudio-efc65.firebasestorage.app',
