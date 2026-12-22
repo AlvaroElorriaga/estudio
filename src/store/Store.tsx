@@ -1,0 +1,167 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { auth, demoMode } from '../firebase';
+import { firestoreBackend, localBackend, type Backend, type Coll } from './backend';
+import { applyGrade, buildPlan, type Plan } from '../lib/plan';
+import { today } from '../lib/dates';
+import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type Pack, type Review, type Session, type Settings, type Subject, type Task } from '../types';
+
+interface StoreValue {
+  ready: boolean; user: User | null; demo: boolean; error: string | null;
+  now: string;
+  cards: Card[]; card: Record<string, Card>; subjects: Subject[]; tasks: Task[]; reviews: Record<string, Review>; days: Record<string, Day>; attempts: Attempt[]; settings: Settings;
+  /** Plan de hoy (fijo) y de los días siguientes (se recalcula solo). */
+  plan: Plan; todaySessions: Session[];
+  /** Estudiadas hoy. */
+  doneToday: Set<string>;
+  saveCard(c: Card): Promise<void>; saveCards(c: Card[]): Promise<void>; deleteCards(ids: string[]): Promise<void>;
+  saveSubject(s: Subject): Promise<void>; saveTask(t: Task): Promise<void>; deleteTask(id: string): Promise<void>;
+  saveAttempt(a: Attempt): Promise<void>; saveSettings(s: Partial<Settings>): Promise<void>;
+  grade(id: string, g: Grade): Promise<void>;
+  addSeconds(n: number): void;
+  skipSession(id: string): void; replanToday(): void;
+  importPack(p: Pack): Promise<string>; exportAll(): Pack;
+  toast: string | null; showToast(t: string): void; logout(): Promise<void>;
+}
+
+const Ctx = createContext<StoreValue | null>(null);
+export const useStore = () => useContext(Ctx)!;
+const COLLS: Coll[] = ['cards', 'reviews', 'subjects', 'tasks', 'days', 'attempts', 'settings'];
+const byId = <T extends { id: string }>(l: T[]) => Object.fromEntries(l.map((x) => [x.id, x])) as Record<string, T>;
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(demoMode);
+  const [data, setData] = useState<Partial<Record<Coll, { id: string }[]>>>({});
+  const [timedOut, setTimedOut] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [now, setNow] = useState(today());
+
+  useEffect(() => {
+    if (demoMode || !auth) return;
+    return onAuthStateChanged(auth, (u) => { setUser(u); setAuthReady(true); });
+  }, []);
+  // Si la app se queda abierta de un día para otro, cambia de día sola.
+  useEffect(() => {
+    const f = () => setNow(today());
+    const t = setInterval(f, 60000);
+    document.addEventListener('visibilitychange', f);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', f); };
+  }, []);
+
+  const b = useMemo<Backend | null>(() => (demoMode ? localBackend() : user ? firestoreBackend(user.uid) : null), [user]);
+
+  useEffect(() => {
+    if (!b) { setData({}); return; }
+    setTimedOut(false);
+    const t = setTimeout(() => setTimedOut(true), 8000);
+    const subs = COLLS.map((c) => b.subscribe(c, (d) => { setData((x) => ({ ...x, [c]: d })); }, (e) => {
+      const code = (e as Error & { code?: string }).code ?? e.message;
+      setError(code === 'permission-denied' ? 'Firebase no deja leer tus datos. Revisa que las reglas de Firestore estén publicadas.' : 'No se pudieron cargar tus datos: ' + code);
+    }));
+    return () => { clearTimeout(t); subs.forEach((f) => f()); };
+  }, [b]);
+
+  const loaded = COLLS.every((c) => data[c]);
+  const cards = useMemo(() => ((data.cards ?? []) as Card[]).slice().sort((a, z) => a.order - z.order), [data.cards]);
+  const card = useMemo(() => byId(cards), [cards]);
+  const subjects = useMemo(() => ((data.subjects ?? []) as Subject[]).slice().sort((a, z) => a.order - z.order), [data.subjects]);
+  const tasks = useMemo(() => ((data.tasks ?? []) as Task[]).slice().sort((a, z) => (a.date + (a.time ?? '99')).localeCompare(z.date + (z.time ?? '99'))), [data.tasks]);
+  const reviews = useMemo(() => byId((data.reviews ?? []) as Review[]), [data.reviews]);
+  const days = useMemo(() => byId((data.days ?? []) as Day[]), [data.days]);
+  const attempts = useMemo(() => ((data.attempts ?? []) as Attempt[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.attempts]);
+  const settings: Settings = useMemo(() => ({ ...DEFAULT_SETTINGS, ...((data.settings ?? []).find((x) => x.id === 'main') as Partial<Settings> | undefined) }), [data.settings]);
+
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: light)');
+    const f = () => {
+      const t = settings.theme === 'system' ? (mq.matches ? 'light' : 'dark') : settings.theme;
+      document.documentElement.dataset.theme = t;
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#0b0c0f' : '#f4f5f7');
+    };
+    f();
+    mq.addEventListener('change', f);
+    return () => mq.removeEventListener('change', f);
+  }, [settings.theme]);
+
+  const day = days[now];
+  const frozen = day?.plan;
+  const plan = useMemo(() => buildPlan({
+    cards, reviews, subjects, tasks, settings, from: now, days: 28,
+    fixed: frozen ? { [now]: frozen.flatMap((s) => s.cards) } : undefined,
+  }), [cards, reviews, subjects, tasks, settings, now, frozen]);
+
+  // El plan de hoy se fija al abrir la app, para que no cambie mientras estudias.
+  const freezing = useRef('');
+  useEffect(() => {
+    if (!b || !loaded || frozen || !cards.some((c) => !c.draft) || freezing.current === now) return;
+    freezing.current = now;
+    void b.put('days', { ...(day ?? { seconds: 0 }), id: now, plan: plan.byDay[now] ?? [] } as never);
+  }, [b, loaded, frozen, cards, now, day, plan]);
+
+  const doneToday = useMemo(() => new Set(Object.values(reviews).filter((r) => r.last === now).map((r) => r.id)), [reviews, now]);
+  const skipped = new Set(day?.skipped ?? []);
+  const todaySessions = (frozen ?? plan.byDay[now] ?? []).map((s) => ({ ...s, cards: s.cards.filter((id) => card[id]) })).filter((s) => s.cards.length && !skipped.has(s.id));
+
+  // Varias escrituras seguidas del mismo día no deben pisarse.
+  const dayRef = useRef<Record<string, Day>>({});
+  dayRef.current = { ...dayRef.current, ...days };
+  const putDay = (f: (d: Day) => Day) => {
+    const d = f(dayRef.current[now] ?? { id: now, seconds: 0 });
+    dayRef.current = { ...dayRef.current, [now]: d };
+    void b!.put('days', d as never);
+  };
+
+  const showToast = (t: string) => { setToast(t); setTimeout(() => setToast((x) => (x === t ? null : x)), 2800); };
+  const examOf = (id: string) => { const e = subjects.find((s) => s.id === card[id]?.subject)?.exam; return e && e > now ? e : undefined; };
+
+  const value: StoreValue = {
+    ready: authReady && (!b || loaded || timedOut), user, demo: demoMode, error, now,
+    cards, card, subjects, tasks, reviews, days, attempts, settings, plan, todaySessions, doneToday,
+    saveCard: (c) => b!.put('cards', c as never),
+    saveCards: (c) => b!.putMany('cards', c as never),
+    deleteCards: async (ids) => { for (const id of ids) { void b!.remove('cards', id); if (reviews[id]) void b!.remove('reviews', id); } },
+    saveSubject: (s) => b!.put('subjects', s as never),
+    saveTask: (t) => b!.put('tasks', t as never),
+    deleteTask: (id) => b!.remove('tasks', id),
+    saveAttempt: (a) => b!.put('attempts', a as never),
+    saveSettings: (s) => b!.put('settings', { ...((data.settings ?? []).find((x) => x.id === 'main') ?? {}), ...s, id: 'main' } as never),
+    grade: (id, g) => b!.put('reviews', applyGrade(id, reviews[id], g, now, examOf(id), settings.minReviews) as never),
+    addSeconds: (n) => putDay((d) => ({ ...d, seconds: Math.round((d.seconds ?? 0) + n) })),
+    skipSession: (id) => putDay((d) => ({ ...d, skipped: [...(d.skipped ?? []), id] })),
+    replanToday: () => {
+      // Lo ya hecho hoy se queda; el resto se vuelve a repartir.
+      const keep = todaySessions.filter((s) => s.cards.every((c) => doneToday.has(c)));
+      const used = keep.reduce((a, s) => a + s.minutes, 0);
+      const total = settings.special[now] ?? settings.week[(new Date().getDay() + 6) % 7];
+      const p = buildPlan({ cards, reviews, subjects, tasks, from: now, days: 1, settings: { ...settings, special: { ...settings.special, [now]: Math.max(0, total - used) } } });
+      putDay((d) => ({ ...d, plan: [...keep, ...(p.byDay[now] ?? []).map((s) => ({ ...s, id: s.id + ':' + Date.now() }))], skipped: [] }));
+    },
+    importPack: async (p) => {
+      const mine = new Set(cards.map((c) => c.id));
+      const fresh = p.cards.filter((c) => !mine.has(c.id)).length;
+      await b!.putMany('subjects', p.subjects.map((s) => {
+        const old = subjects.find((x) => x.id === s.id);
+        return old ? { ...s, ...old, topics: [...s.topics, ...old.topics.filter((t) => !s.topics.some((x) => x.id === t.id))] } : s;
+      }) as never);
+      const haveT = new Set(tasks.map((t) => t.id));
+      if (p.tasks?.length) await b!.putMany('tasks', p.tasks.filter((t) => !haveT.has(t.id)) as never);
+      if (p.reviews?.length) await b!.putMany('reviews', p.reviews as never);
+      if (p.attempts?.length) await b!.putMany('attempts', p.attempts as never);
+      if (p.days?.length) await b!.putMany('days', p.days as never);
+      const saved = (data.settings ?? []).find((x) => x.id === 'main') ?? {};
+      if (p.settings) await b!.put('settings', { ...p.settings, ...saved, id: 'main' } as never);
+      // Las fichas, lo último: en cuanto llegan se fija el plan de hoy.
+      await b!.putMany('cards', p.cards.map((c) => (card[c.id]?.flagged && !c.flagged ? { ...c, flagged: card[c.id].flagged } : c)) as never);
+      return `${fresh} fichas nuevas y ${p.cards.length - fresh} actualizadas.`;
+    },
+    exportAll: () => {
+      const { geminiKey: _, ...safe } = settings;
+      return { app: 'estudio', version: 1, subjects, cards, tasks, settings: safe, reviews: Object.values(reviews), days: Object.values(days), attempts };
+    },
+    toast, showToast,
+    logout: async () => { if (auth) await signOut(auth); },
+  };
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
