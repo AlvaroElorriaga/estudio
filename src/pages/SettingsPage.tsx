@@ -23,8 +23,8 @@ export function SettingsPage() {
         <label className="between">Repasos mínimos antes del examen<input id="mr" className="input mini" type="number" min={1} max={8} value={settings.minReviews} onChange={(e) => void saveSettings({ minReviews: Math.min(8, Math.max(1, Number(e.target.value) || 1)) })} /></label>
       </section>
       <section className="card stack"><h2>Apariencia</h2><Seg label="Tema" value={settings.theme} onChange={(theme) => void saveSettings({ theme })} options={[['dark', 'Oscuro'], ['light', 'Claro'], ['system', 'Sistema']]} /></section>
-      <section className="card stack"><h2>Corrección con IA</h2>
-        <span className="small muted">Usa Gemini, de Google: es gratis y no pide tarjeta. Vale la misma clave que en Estantería. Tus respuestas, fotos y apuntes se envían a Google para leerlos.</span>
+      <section className="card stack"><h2>IA: corrección y secretaria</h2>
+        <span className="small muted">Usa Gemini, de Google: es gratis y no pide tarjeta. Vale la misma clave que en Estantería. Tus respuestas, fotos y apuntes, y lo que le dices a la secretaria con tu calendario, se envían a Google para leerlos.</span>
         <label className="field">Clave de Gemini<input id="gk" className="input" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="AIza…" /></label>
         <button className="btn" disabled={!key.trim()} onClick={test}>Probar y guardar</button>
         {msg && <span className="small" role="status">{msg}</span>}

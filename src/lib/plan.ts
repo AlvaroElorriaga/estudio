@@ -60,6 +60,8 @@ export interface Plan {
   byDay: Record<string, Session[]>;
   /** Fichas que no llegan al mínimo de repasos antes de su examen. */
   short: number;
+  /** Las mismas, contando solo las muy importantes. */
+  shortKey: number;
   /** Minutos que harían falta de media al día para llegar. */
   needPerDay: number;
   havePerDay: number;
@@ -101,15 +103,15 @@ export function buildPlan(inp: PlanInput): Plan {
       const r = applyGrade(s.card.id, { id: s.card.id, n: s.n, interval: s.interval, due: s.due, last: '', lastGrade: g, log: [] }, g, d, examOf.get(s.card.subject), st.minReviews);
       s.n = r.n; s.interval = r.interval; s.due = r.due; s.fail = false;
     };
-    const fixed = inp.fixed?.[d];
-    if (fixed) { const f = new Set(fixed); sims.filter((s) => f.has(s.card.id)).forEach(done); continue; }
-
     const manual = inp.tasks.filter((t) => t.date === d);
     const taken = new Set(manual.flatMap((t) => t.cards ?? []));
+    const fixed = inp.fixed?.[d];
+    if (fixed) { const f = new Set([...fixed, ...taken]); sims.filter((s) => f.has(s.card.id)).forEach(done); continue; }
+
     sims.filter((s) => taken.has(s.card.id)).forEach(done);
-    // Las preguntas de un simulacro pendiente no se enseñan antes de hacerlo.
-    const reserved = new Set(inp.tasks.filter((t) => t.kind === 'mock' && !t.done && t.date > d).flatMap((t) => t.cards ?? []));
-    let room = total - manual.filter((t) => t.kind !== 'exam' && t.kind !== 'deadline').reduce((a, t) => a + t.minutes, 0);
+    // Las preguntas de un simulacro pendiente, o lo que has movido a otro día, no se ponen antes.
+    const reserved = new Set(inp.tasks.filter((t) => (t.kind === 'mock' || t.kind === 'study') && !t.done && t.date > d).flatMap((t) => t.cards ?? []));
+    let room = total - manual.filter((t) => t.kind !== 'exam' && t.kind !== 'deadline' && t.kind !== 'busy').reduce((a, t) => a + t.minutes, 0);
     if (room <= 0) { byDay[d] = []; continue; }
 
     const shortDay = total <= 15;
@@ -151,8 +153,8 @@ export function buildPlan(inp: PlanInput): Plan {
     if (c.draft || !examOf.get(c.subject)) continue;
     for (let n = reviews[c.id]?.n ?? 0; n < st.minReviews; n++) need += cost(c, n);
   }
-  const short = sims.filter((s) => examOf.get(s.card.subject) && s.n < st.minReviews).length;
-  return { byDay, short, needPerDay: haveDays ? need / haveDays : 0, havePerDay: haveDays ? have / haveDays : 0 };
+  const late = sims.filter((s) => examOf.get(s.card.subject) && s.n < st.minReviews);
+  return { byDay, short: late.length, shortKey: late.filter((s) => s.card.weight === 3).length, needPerDay: haveDays ? need / haveDays : 0, havePerDay: haveDays ? have / haveDays : 0 };
 }
 
 function toSessions(d: string, picked: { card: Card; n: number }[], subjects: Subject[], shortDay: boolean): Session[] {

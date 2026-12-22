@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../store/Store';
 import { Agenda, useRows } from '../components/Agenda';
+import { SecretaryButton } from '../components/Secretary';
 import { AddSheet } from '../components/AddSheet';
 import { Icon, Seg } from '../components/ui';
 import { addDays, cap, DAY1, dayLabel, dayNum, diff, fmtMin, monday, monthName } from '../lib/dates';
@@ -56,6 +57,7 @@ export function Week() {
           <div className="between"><h2>{sel === now ? 'Hoy' : dayLabel(sel)}</h2><button className="link" onClick={() => setMins(!mins)}>{fmtMin(minutesOn(settings, sel))} disponibles</button></div>
           {mins && <div className="card stack"><label className="field">Minutos para estudiar el {dayLabel(sel).toLowerCase()}<input id="mins" className="input" type="number" inputMode="numeric" min={0} max={720} step={5} defaultValue={minutesOn(settings, sel)} key={sel} onBlur={(e) => void saveSettings({ special: { ...settings.special, [sel]: Math.max(0, Number(e.target.value)) } })} /></label><span className="small muted">Solo cambia este día. Los de cada semana están en Ajustes.{sel === now ? ' Para aplicarlo hoy, pulsa «Rehacer hoy».' : ''}</span></div>}
           {examOn(sel) && <div className="card exam-card"><b>{cap(('name' in examOn(sel)! ? 'Examen: ' + (examOn(sel) as { name: string }).name : (examOn(sel) as { title: string }).title))}</b><span className="small">{[(examOn(sel) as { examTime?: string }).examTime, (examOn(sel) as { examPlace?: string }).examPlace].filter(Boolean).join(' · ')}</span></div>}
+          <SecretaryButton />
           <Agenda date={sel} />
           <button className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Añadir a este día</button>
         </div>

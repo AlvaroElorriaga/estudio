@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth, demoMode } from '../firebase';
 import { firestoreBackend, localBackend, type Backend, type Coll } from './backend';
-import { applyGrade, buildPlan, type Plan } from '../lib/plan';
+import { applyGrade, minutesOn, type Plan } from '../lib/plan';
+import { planOf, replan, sessionsOf, type Patch, type World } from '../lib/secretary';
 import { today } from '../lib/dates';
 import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type Pack, type Review, type Session, type Settings, type Subject, type Task } from '../types';
 
@@ -20,6 +21,8 @@ interface StoreValue {
   grade(id: string, g: Grade): Promise<void>;
   addSeconds(n: number): void;
   skipSession(id: string): void; replanToday(): void;
+  /** Todo lo que necesita la secretaria, y guardar lo que propone. */
+  world(): World; applyPatch(p: Patch): void;
   importPack(p: Pack): Promise<string>; exportAll(): Pack;
   toast: string | null; showToast(t: string): void; logout(): Promise<void>;
 }
@@ -87,10 +90,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const day = days[now];
   const frozen = day?.plan;
-  const plan = useMemo(() => buildPlan({
-    cards, reviews, subjects, tasks, settings, from: now, days: 28,
-    fixed: frozen ? { [now]: frozen.flatMap((s) => s.cards) } : undefined,
-  }), [cards, reviews, subjects, tasks, settings, now, frozen]);
+  const skippedKey = (day?.skipped ?? []).join('|');
+  const world: World = { now, clock: '00:00', cards, reviews, subjects, tasks, days, settings };
+  // Los segundos de estudio cambian cada poco y no afectan al plan.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const plan = useMemo(() => planOf(world), [cards, reviews, subjects, tasks, settings, now, frozen, skippedKey]);
 
   // El plan de hoy se fija al abrir la app, para que no cambie mientras estudias.
   const freezing = useRef('');
@@ -101,20 +105,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [b, loaded, frozen, cards, now, day, plan]);
 
   const doneToday = useMemo(() => new Set(Object.values(reviews).filter((r) => r.last === now).map((r) => r.id)), [reviews, now]);
-  const skipped = new Set(day?.skipped ?? []);
-  const todaySessions = (frozen ?? plan.byDay[now] ?? []).map((s) => ({ ...s, cards: s.cards.filter((id) => card[id]) })).filter((s) => s.cards.length && !skipped.has(s.id));
+  const todaySessions = sessionsOf(world, now, plan);
 
   // Varias escrituras seguidas del mismo día no deben pisarse.
   const dayRef = useRef<Record<string, Day>>({});
   dayRef.current = { ...dayRef.current, ...days };
-  const putDay = (f: (d: Day) => Day) => {
-    const d = f(dayRef.current[now] ?? { id: now, seconds: 0 });
-    dayRef.current = { ...dayRef.current, [now]: d };
+  const putDay = (f: (d: Day) => Day, date = now) => {
+    const d = f(dayRef.current[date] ?? { id: date, seconds: 0 });
+    dayRef.current = { ...dayRef.current, [date]: d };
     void b!.put('days', d as never);
   };
 
   const showToast = (t: string) => { setToast(t); setTimeout(() => setToast((x) => (x === t ? null : x)), 2800); };
   const examOf = (id: string) => { const e = subjects.find((s) => s.id === card[id]?.subject)?.exam; return e && e > now ? e : undefined; };
+
+  const saveSettings = (s: Partial<Settings>) => b!.put('settings', { ...((data.settings ?? []).find((x) => x.id === 'main') ?? {}), ...s, id: 'main' } as never);
 
   const value: StoreValue = {
     ready: authReady && (!b || loaded || timedOut), user, demo: demoMode, error, now,
@@ -126,17 +131,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveTask: (t) => b!.put('tasks', t as never),
     deleteTask: (id) => b!.remove('tasks', id),
     saveAttempt: (a) => b!.put('attempts', a as never),
-    saveSettings: (s) => b!.put('settings', { ...((data.settings ?? []).find((x) => x.id === 'main') ?? {}), ...s, id: 'main' } as never),
+    saveSettings,
     grade: (id, g) => b!.put('reviews', applyGrade(id, reviews[id], g, now, examOf(id), settings.minReviews) as never),
     addSeconds: (n) => putDay((d) => ({ ...d, seconds: Math.round((d.seconds ?? 0) + n) })),
     skipSession: (id) => putDay((d) => ({ ...d, skipped: [...(d.skipped ?? []), id] })),
     replanToday: () => {
       // Lo ya hecho hoy se queda; el resto se vuelve a repartir.
-      const keep = todaySessions.filter((s) => s.cards.every((c) => doneToday.has(c)));
-      const used = keep.reduce((a, s) => a + s.minutes, 0);
-      const total = settings.special[now] ?? settings.week[(new Date().getDay() + 6) % 7];
-      const p = buildPlan({ cards, reviews, subjects, tasks, from: now, days: 1, settings: { ...settings, special: { ...settings.special, [now]: Math.max(0, total - used) } } });
-      putDay((d) => ({ ...d, plan: [...keep, ...(p.byDay[now] ?? []).map((s) => ({ ...s, id: s.id + ':' + Date.now() }))], skipped: [] }));
+      const used = todaySessions.filter((s) => s.cards.every((c) => doneToday.has(c))).reduce((a, s) => a + s.minutes, 0)
+        + tasks.filter((t) => t.date === now && t.done && ['study', 'task', 'mock'].includes(t.kind)).reduce((a, t) => a + t.minutes, 0);
+      const sessions = replan(world, minutesOn(settings, now) - used, String(Date.now()));
+      putDay((d) => ({ ...d, plan: sessions, skipped: [] }));
+    },
+    world: () => { const t = new Date(); return { ...world, clock: `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` }; },
+    applyPatch: (p) => {
+      for (const t of p.put) void b!.put('tasks', t as never);
+      for (const id of p.del) void b!.remove('tasks', id);
+      for (const [d, x] of Object.entries(p.days)) putDay((o) => ({ ...o, ...x }), d);
+      if (Object.keys(p.special).length || p.startTime) {
+        // «undefined» quita ese día y vuelve al horario normal (al guardar se eliminan los vacíos).
+        void saveSettings({ ...(Object.keys(p.special).length ? { special: { ...settings.special, ...p.special } as Record<string, number> } : {}), ...(p.startTime ? { startTime: p.startTime } : {}) });
+      }
     },
     importPack: async (p) => {
       const mine = new Set(cards.map((c) => c.id));

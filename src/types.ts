@@ -62,7 +62,8 @@ export interface Task {
   date: string;
   time?: string;
   title: string;
-  kind: 'study' | 'task' | 'exam' | 'deadline' | 'mock';
+  /** «busy» es un compromiso: ocupa su hora, pero no resta minutos de estudio. */
+  kind: 'study' | 'task' | 'exam' | 'deadline' | 'mock' | 'busy';
   minutes: number;
   done?: boolean;
   note?: string;
@@ -87,6 +88,8 @@ export interface Day {
   plan?: Session[];
   /** Sesiones que has quitado. */
   skipped?: string[];
+  /** Hora a la que sigues (o empiezas) ese día, si no es la de siempre. */
+  resume?: string;
 }
 
 export interface Attempt {

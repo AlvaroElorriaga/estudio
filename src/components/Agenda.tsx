@@ -1,34 +1,27 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/Store';
-import { addDays, addTime, dayLabel, fmtMin, uid } from '../lib/dates';
+import { addDays, dayLabel, fmtMin, uid } from '../lib/dates';
 import { start } from '../lib/session';
+import { layout, toTime } from '../lib/agenda';
 import type { Session, Task } from '../types';
 import { Badge, Icon, Sheet } from './ui';
 import { TaskForm } from './TaskForm';
 
-const T_ICON: Record<Task['kind'], string> = { study: 'book', task: 'check', exam: 'flag', deadline: 'clock', mock: 'clock' };
+const T_ICON: Record<Task['kind'], string> = { study: 'book', task: 'check', exam: 'flag', deadline: 'clock', mock: 'clock', busy: 'cal' };
+const SUB: Partial<Record<Task['kind'], string>> = { exam: 'Examen', deadline: 'Entrega', mock: 'Simulacro con reloj', busy: 'Compromiso' };
 type Row = { key: string; time: string; title: string; sub: string; icon: string; minutes: number; done: boolean; part?: string; s?: Session; t?: Task };
 
-/** Filas de un día: lo tuyo con hora fija y lo de la app a continuación. */
+/** Filas de un día: lo que tiene hora fija y, alrededor, lo de la app. */
 export function useRows(date: string): Row[] {
-  const { now, tasks, todaySessions, plan, doneToday, settings, reviews } = useStore();
-  const mine = tasks.filter((t) => t.date === date);
+  const { now, tasks, todaySessions, plan, doneToday, settings, reviews, days } = useStore();
   const auto = date === now ? todaySessions : plan.byDay[date] ?? [];
-  let clock = settings.startTime;
-  const rows: Row[] = [];
-  const isDone = (ids: string[]) => ids.filter((c) => (date === now ? doneToday.has(c) : reviews[c]?.last === date)).length;
-  for (const s of auto) {
-    const n = isDone(s.cards);
-    rows.push({ key: s.id, time: clock, title: s.title, sub: s.sub, icon: s.icon, minutes: s.minutes, done: n === s.cards.length, part: n && n < s.cards.length ? `${n} de ${s.cards.length}` : undefined, s });
-    clock = addTime(clock, s.minutes);
-  }
-  for (const t of mine) {
-    const timed = t.kind === 'study' || t.kind === 'task' || t.kind === 'mock';
-    rows.push({ key: t.id, time: t.time ?? (timed ? clock : ''), title: t.title, sub: t.kind === 'exam' ? 'Examen' : t.kind === 'deadline' ? 'Entrega' : t.kind === 'mock' ? 'Simulacro con reloj' : t.note || 'Añadida por ti', icon: T_ICON[t.kind], minutes: timed ? t.minutes : 0, done: !!t.done, t });
-    if (timed && !t.time) clock = addTime(clock, t.minutes);
-  }
-  return rows.sort((a, b) => (a.time || '00').localeCompare(b.time || '00'));
+  const count = (ids: string[]) => ids.filter((c) => (date === now ? doneToday.has(c) : reviews[c]?.last === date)).length;
+  return layout(auto.map((s) => ({ s, done: count(s.cards) === s.cards.length })), tasks.filter((t) => t.date === date), settings.startTime, days[date]?.resume).map(({ key, from, minutes, done, s, t }) => {
+    const base = { key, time: from === null ? '' : toTime(from), minutes, done };
+    if (s) { const n = count(s.cards); return { ...base, title: s.title, sub: s.sub, icon: s.icon, part: n && !done ? `${n} de ${s.cards.length}` : undefined, s }; }
+    return { ...base, title: t!.title, sub: SUB[t!.kind] ?? (t!.note || 'Añadida por ti'), icon: T_ICON[t!.kind], t };
+  });
 }
 
 export function Agenda({ date }: { date: string }) {
@@ -38,7 +31,7 @@ export function Agenda({ date }: { date: string }) {
   const [edit, setEdit] = useState<Task | null>(null);
   const [menu, setMenu] = useState<Session | null>(null);
   const isToday = date === now;
-  const cur = isToday ? rows.find((r) => !r.done && (r.s || r.t?.kind !== 'exam')) : undefined;
+  const cur = isToday ? rows.find((r) => !r.done && (r.s || (r.t?.kind !== 'exam' && r.t?.kind !== 'busy'))) : undefined;
   const open = (r: Row) => {
     if (r.s) { const left = r.s.cards.filter((c) => !doneToday.has(c)); start(nav, r.s.title, left.length ? left : r.s.cards); }
     else if (r.t?.kind === 'mock') nav('/simulacro/' + r.t.id);
