@@ -2,18 +2,13 @@ import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, type Auth } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, type Firestore } from 'firebase/firestore';
 
-/**
- * Pega aquí el firebaseConfig de tu proyecto «estudio»
- * (Firebase › Configuración del proyecto › Tus apps › App web).
- * Mientras esté vacío, la app funciona en «modo prueba» y guarda los datos solo en este dispositivo.
- */
 export const firebaseConfig = {
-  apiKey: '',
-  authDomain: '',
-  projectId: '',
-  storageBucket: '',
-  messagingSenderId: '',
-  appId: '',
+  apiKey: 'AIzaSyB3•••••••••••••••••••••••••••••••',
+  authDomain: 'estudio-efc65.firebaseapp.com',
+  projectId: 'estudio-efc65',
+  storageBucket: 'estudio-efc65.firebasestorage.app',
+  messagingSenderId: '38727097054',
+  appId: '1:38727097054:web:d5b9835d33422651f2804f',
 };
 
 export const demoMode = !firebaseConfig.apiKey;
