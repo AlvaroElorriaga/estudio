@@ -14,6 +14,9 @@ export function SettingsPage() {
     setMsg('Probando…');
     try { const m = await pickModel(key.trim()); await saveSettings({ geminiKey: key.trim(), geminiModel: m }); setMsg('Funciona. Clave guardada.'); } catch (e) { setMsg((e as Error).message); }
   };
+  const backup = async () => {
+    try { download(`estudio-copia-${now}.json`, JSON.stringify(await exportAll()), 'application/json'); void saveSettings({ lastBackup: now }); showToast('Copia descargada'); } catch (e) { showToast((e as Error).message); }
+  };
   return (
     <div className="page">
       <header className="head"><h1>Ajustes</h1></header>
@@ -32,7 +35,7 @@ export function SettingsPage() {
       </section>
       <section className="card stack"><h2>Fichas y copias</h2>
         <ImportButton />
-        <button className="btn" onClick={() => { download(`estudio-copia-${now}.json`, JSON.stringify(exportAll()), 'application/json'); void saveSettings({ lastBackup: now }); showToast('Copia descargada'); }}><Icon name="download" size={18} />Descargar copia de seguridad</button>
+        <button className="btn" onClick={backup}><Icon name="download" size={18} />Descargar copia de seguridad</button>
         {settings.lastBackup && <span className="small muted">Última copia: {settings.lastBackup.split('-').reverse().join('/')}</span>}
         {subjects.map((s) => <button key={s.id} className="btn" onClick={() => download(`estudio-${s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`, JSON.stringify(sharePack(s, cards)), 'application/json')}>Compartir fichas de {s.name}</button>)}
         {subjects.length > 0 && <span className="small muted">Para compartir salen solo las fichas, sin tus notas ni tu calendario. Si vienen de apuntes de un profesor, pídele permiso antes.</span>}

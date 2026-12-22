@@ -5,7 +5,7 @@ import { firestoreBackend, localBackend, type Backend, type Coll } from './backe
 import { applyGrade, minutesOn, type Plan } from '../lib/plan';
 import { planOf, replan, sessionsOf, type Patch, type World } from '../lib/secretary';
 import { today } from '../lib/dates';
-import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type Pack, type Review, type Session, type Settings, type Subject, type Task } from '../types';
+import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type InkPage, type InkSheet, type Pack, type Review, type Session, type Settings, type Subject, type Task } from '../types';
 
 interface StoreValue {
   ready: boolean; user: User | null; demo: boolean; error: string | null;
@@ -23,13 +23,16 @@ interface StoreValue {
   skipSession(id: string): void; replanToday(): void;
   /** Todo lo que necesita la secretaria, y guardar lo que propone. */
   world(): World; applyPatch(p: Patch): void;
-  importPack(p: Pack): Promise<string>; exportAll(): Pack;
+  /** Hojas a mano, de la más nueva a la más antigua. */
+  sheets: InkSheet[];
+  saveSheet(s: InkSheet): void; saveInk(p: InkPage): void; loadInk(s: InkSheet): Promise<string[]>; deleteSheet(s: InkSheet): void;
+  importPack(p: Pack): Promise<string>; exportAll(): Promise<Pack>;
   toast: string | null; showToast(t: string): void; logout(): Promise<void>;
 }
 
 const Ctx = createContext<StoreValue | null>(null);
 export const useStore = () => useContext(Ctx)!;
-const COLLS: Coll[] = ['cards', 'reviews', 'subjects', 'tasks', 'days', 'attempts', 'settings'];
+const COLLS: Coll[] = ['cards', 'reviews', 'subjects', 'tasks', 'days', 'attempts', 'settings', 'sheets'];
 const byId = <T extends { id: string }>(l: T[]) => Object.fromEntries(l.map((x) => [x.id, x])) as Record<string, T>;
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -74,6 +77,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const reviews = useMemo(() => byId((data.reviews ?? []) as Review[]), [data.reviews]);
   const days = useMemo(() => byId((data.days ?? []) as Day[]), [data.days]);
   const attempts = useMemo(() => ((data.attempts ?? []) as Attempt[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.attempts]);
+  const sheets = useMemo(() => ((data.sheets ?? []) as InkSheet[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.sheets]);
   const settings: Settings = useMemo(() => ({ ...DEFAULT_SETTINGS, ...((data.settings ?? []).find((x) => x.id === 'main') as Partial<Settings> | undefined) }), [data.settings]);
 
   useEffect(() => {
@@ -133,6 +137,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     saveAttempt: (a) => b!.put('attempts', a as never),
     saveSettings,
     grade: (id, g) => b!.put('reviews', applyGrade(id, reviews[id], g, now, examOf(id), settings.minReviews) as never),
+    sheets,
+    saveSheet: (s) => { b!.put('sheets', s as never).catch(() => showToast('No se pudo guardar la hoja')); },
+    saveInk: (p) => { b!.put('ink', p as never).catch(() => showToast('No se pudo guardar la hoja')); },
+    loadInk: (s) => Promise.all(s.pages.map(async (rev, i) => {
+      const d = await b!.get('ink', `${s.id}_${i}`, rev).catch(() => { throw new Error('Esta hoja no está en este dispositivo todavía. Conéctate a internet para verla.'); });
+      if (!d) throw new Error('No se encuentra esta hoja.');
+      return d.ink as string;
+    })),
+    deleteSheet: (s) => { void b!.remove('sheets', s.id); s.pages.forEach((_, i) => void b!.remove('ink', `${s.id}_${i}`)); },
     addSeconds: (n) => putDay((d) => ({ ...d, seconds: Math.round((d.seconds ?? 0) + n) })),
     skipSession: (id) => putDay((d) => ({ ...d, skipped: [...(d.skipped ?? []), id] })),
     replanToday: () => {
@@ -163,6 +176,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (p.tasks?.length) await b!.putMany('tasks', p.tasks.filter((t) => !haveT.has(t.id)) as never);
       if (p.reviews?.length) await b!.putMany('reviews', p.reviews as never);
       if (p.attempts?.length) await b!.putMany('attempts', p.attempts as never);
+      if (p.ink?.length) await b!.putMany('ink', p.ink as never);
+      if (p.sheets?.length) await b!.putMany('sheets', p.sheets as never);
       if (p.days?.length) await b!.putMany('days', p.days as never);
       const saved = (data.settings ?? []).find((x) => x.id === 'main') ?? {};
       if (p.settings) await b!.put('settings', { ...p.settings, ...saved, id: 'main' } as never);
@@ -170,9 +185,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       await b!.putMany('cards', p.cards.map((c) => (card[c.id]?.flagged && !c.flagged ? { ...c, flagged: card[c.id].flagged } : c)) as never);
       return `${fresh} fichas nuevas y ${p.cards.length - fresh} actualizadas.`;
     },
-    exportAll: () => {
+    exportAll: async () => {
+      const mine = new Set(sheets.flatMap((s) => s.pages.map((_, i) => `${s.id}_${i}`)));
+      const ink = sheets.length ? ((await b!.all('ink')) as unknown as InkPage[]).filter((x) => mine.has(x.id)) : [];
+      if (ink.length < mine.size) throw new Error('Faltan hojas por descargar. Conéctate a internet y prueba otra vez.');
       const { geminiKey: _, ...safe } = settings;
-      return { app: 'estudio', version: 1, subjects, cards, tasks, settings: safe, reviews: Object.values(reviews), days: Object.values(days), attempts };
+      return { app: 'estudio', version: 1, subjects, cards, tasks, settings: safe, reviews: Object.values(reviews), days: Object.values(days), attempts, sheets, ink };
     },
     toast, showToast,
     logout: async () => { if (auth) await signOut(auth); },

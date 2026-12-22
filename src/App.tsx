@@ -13,6 +13,8 @@ import { Study } from './pages/Study';
 import { Mock } from './pages/Mock';
 import { Notes } from './pages/Notes';
 import { Progress } from './pages/Progress';
+import { SheetPage } from './pages/SheetPage';
+import { Sheets } from './pages/Sheets';
 import { SettingsPage } from './pages/SettingsPage';
 
 export function App() {
@@ -33,6 +35,8 @@ export function App() {
         <Route path="/ficha/:id" element={<CardPage />} />
         <Route path="/apuntes" element={<Notes />} />
         <Route path="/progreso" element={<Progress />} />
+        <Route path="/hojas" element={<Sheets />} />
+        <Route path="/hoja/:id" element={<SheetPage />} />
         <Route path="/ajustes" element={<SettingsPage />} />
         <Route path="*" element={<Today />} />
       </Routes>

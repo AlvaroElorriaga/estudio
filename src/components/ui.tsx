@@ -9,6 +9,7 @@ const PATHS: Record<string, string> = {
   cam: 'M3 8h4l2-3h6l2 3h4v12H3zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z', head: 'M9 21v-3H6v-4H4l2-4a6.5 6.5 0 1 1 11 5v6',
   clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2', book: 'M4 5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1-2-2zM4 18a2 2 0 0 1 2-2h14',
   chat: 'M4 4h16v12H10l-5 4v-4H4zM8 9h8M8 12h5', send: 'M12 20V5M5 12l7-7 7 7',
+  kbd: 'M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10', undo: 'M4 11a8 8 0 1 1 2.3 6.3M4 4v7h7', marker: 'M4 20h7M6 16l-1 4 4-1L20 8l-4-4z', eraser: 'M8 20h12M4 14 14 4l6 6-10 10H8z', page: 'M6 3h9l4 4v14H6zM9 12h7M9 16h5',
   search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zm10 2-4.3-4.3', play: 'M7 4v16l13-8z', flag: 'M4 22V4h13l-2 4 2 4H4', x: 'M18 6 6 18M6 6l12 12',
   gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1', upload: 'M4 16v4h16v-4M7 8l5-5 5 5M12 3v13',
   download: 'M4 16v4h16v-4M7 11l5 5 5-5M12 16V3', trash: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14', redo: 'M20 11a8 8 0 1 0-2.3 6.3M20 4v7h-7', out: 'M9 21H4V3h5M16 17l5-5-5-5M21 12H9',

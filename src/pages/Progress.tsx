@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { useStore } from '../store/Store';
+import { Thumb } from '../components/Sheets';
 import { Bar, Icon } from '../components/ui';
 import { addDays, DAY1, dayNum, fmtMin, monday, weekday } from '../lib/dates';
 import { streak } from '../lib/plan';
@@ -7,7 +8,7 @@ import { start } from '../lib/session';
 import { KIND_PLURAL, type Kind } from '../types';
 
 export function Progress() {
-  const { now, cards, subjects, reviews, days, attempts, plan, settings, saveSettings, card } = useStore();
+  const { now, cards, subjects, reviews, days, attempts, plan, settings, saveSettings, card, sheets } = useStore();
   const nav = useNavigate();
   const live = cards.filter((c) => !c.draft);
   const seen = live.filter((c) => reviews[c.id]).length, ok = live.filter((c) => (reviews[c.id]?.n ?? 0) >= settings.minReviews).length;
@@ -34,10 +35,11 @@ export function Progress() {
       <section className="card stack"><div className="between"><h2>Minutos por día</h2><span className="small muted">{fmtMin(total)} en total</span></div>
         <div className="bars">{wk.map((m, i) => <div key={i} className={i === weekday(now) ? 'on' : ''}><span>{m >= 1 ? Math.round(m) : ''}</span><i style={{ height: `${(m / max) * 100}%` }} /><small>{DAY1[i]} {dayNum(addDays(mon, i))}</small></div>)}</div>
       </section>
+      {sheets.length > 0 && <section className="card stack"><div className="between"><h2>Tus hojas</h2><Link to="/hojas" className="link">Ver las {sheets.length}</Link></div><div className="thumbs row1">{sheets.slice(0, 6).map((s) => <Thumb key={s.id} s={s} title />)}</div></section>}
       {bad.length > 0 && <section className="card stack"><div className="between"><h2>Lo que más te cuesta</h2><button className="link" onClick={() => start(nav, 'Lo que más te cuesta', bad.map((x) => x.c.id), '/progreso')}>Repasar</button></div><div className="list">{bad.map(({ c }) => <Link key={c.id} to={'/ficha/' + c.id} className="item"><span className="grow ell">{c.title}</span><i className={'dot g' + reviews[c.id].lastGrade} /></Link>)}</div></section>}
       {subjects.map((s) => <section className="card stack" key={s.id}><h2>{s.name}</h2>{s.topics.map((t) => { const cs = live.filter((c) => c.subject === s.id && c.topic === t.id); if (!cs.length) return null; const v = cs.reduce((a, c) => a + Math.min(settings.minReviews, reviews[c.id]?.n ?? 0), 0) / (cs.length * settings.minReviews); return <div key={t.id} className="stack tight"><div className="between small"><span className="strong">{t.name}</span><span className="muted">{Math.round(v * 100)} %</span></div><Bar v={v} /></div>; })}</section>)}
       <section className="card stack"><h2>Por tipo</h2>{kinds.map((x) => <div key={x.k} className="stack tight"><div className="between small"><span className="strong">{KIND_PLURAL[x.k]}</span><span className="muted">{x.r ? `${x.good} de ${x.r} bien` : `${x.n} sin ver`}</span></div><Bar v={x.r ? x.good / x.r : 0} /></div>)}</section>
-      {attempts.length > 0 && <section className="card stack"><h2>Últimas correcciones</h2><div className="list">{attempts.slice(0, 10).map((a) => <Link key={a.id} to={'/ficha/' + a.card} className="item"><Icon name={a.mode === 'photo' ? 'cam' : 'pen'} /><span className="grow ell">{card[a.card]?.title ?? 'Ficha borrada'}</span><b>{String(a.score).replace('.', ',')}</b></Link>)}</div></section>}
+      {attempts.length > 0 && <section className="card stack"><h2>Últimas correcciones</h2><div className="list">{attempts.slice(0, 10).map((a) => <Link key={a.id} to={'/ficha/' + a.card} className="item"><Icon name={a.mode === 'photo' ? 'cam' : a.mode === 'sheet' ? 'page' : 'pen'} /><span className="grow ell">{card[a.card]?.title ?? 'Ficha borrada'}</span><b>{String(a.score).replace('.', ',')}</b></Link>)}</div></section>}
     </div>
   );
 }

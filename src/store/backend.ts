@@ -1,7 +1,7 @@
-import { collection, deleteDoc, doc, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocFromCache, getDocs, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 
-export type Coll = 'cards' | 'reviews' | 'subjects' | 'tasks' | 'days' | 'attempts' | 'settings';
+export type Coll = 'cards' | 'reviews' | 'subjects' | 'tasks' | 'days' | 'attempts' | 'settings' | 'sheets' | 'ink';
 type Doc = { id: string } & Record<string, unknown>;
 
 export interface Backend {
@@ -9,6 +9,9 @@ export interface Backend {
   put(coll: Coll, d: Doc): Promise<void>;
   putMany(coll: Coll, ds: Doc[], onProgress?: (n: number) => void): Promise<void>;
   remove(coll: Coll, id: string): Promise<void>;
+  /** Un documento suelto. Con «rev», vale la copia del dispositivo si es de esa versión. */
+  get(coll: Coll, id: string, rev?: number): Promise<Doc | null>;
+  all(coll: Coll): Promise<Doc[]>;
 }
 
 /** Quita los campos undefined, que Firestore no acepta. */
@@ -27,16 +30,24 @@ export function firestoreBackend(uid: string): Backend {
     },
     async putMany(c, ds, onProgress) {
       // Firestore admite hasta 500 escrituras por lote
-      for (let i = 0; i < ds.length; i += 400) {
+      const n = c === 'ink' ? 8 : 400; // las hojas pesan más, y un lote no puede pasar de 10 MB
+      for (let i = 0; i < ds.length; i += n) {
         const b = writeBatch(db!);
-        for (const d of ds.slice(i, i + 400)) b.set(doc(col(c), d.id), clean(d));
+        for (const d of ds.slice(i, i + n)) b.set(doc(col(c), d.id), clean(d));
         await b.commit();
-        onProgress?.(Math.min(ds.length, i + 400));
+        onProgress?.(Math.min(ds.length, i + n));
       }
     },
     async remove(c, id) {
       await deleteDoc(doc(col(c), id));
     },
+    async get(c, id, rev) {
+      const ref = doc(col(c), id);
+      if (rev !== undefined) { const s = await getDocFromCache(ref).catch(() => null); if (s?.exists() && s.data().rev === rev) return { ...(s.data() as Doc), id }; }
+      const s = await getDoc(ref);
+      return s.exists() ? { ...(s.data() as Doc), id } : null;
+    },
+    async all(c) { return (await getDocs(col(c))).docs.map((d) => ({ ...(d.data() as Doc), id: d.id })); },
   };
 }
 
@@ -65,5 +76,7 @@ export function localBackend(): Backend {
     async remove(c, id) {
       write(c, read(c).filter((x) => x.id !== id));
     },
+    async get(c, id) { return read(c).find((x) => x.id === id) ?? null; },
+    async all(c) { return read(c); },
   };
 }

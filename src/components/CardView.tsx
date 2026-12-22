@@ -3,11 +3,13 @@ import { Link } from 'react-router-dom';
 import { useStore } from '../store/Store';
 import { correct, toPart, type Correction, type Part } from '../lib/ai';
 import { uid } from '../lib/dates';
+import { decode, toJpeg } from '../lib/ink';
 import { applyGrade } from '../lib/plan';
-import { KIND_LABEL, type Card, type Grade } from '../types';
+import { GRADES, KIND_LABEL, type Card, type Grade } from '../types';
+import { Pad, useDraft } from './Pad';
 import { Icon, Md, Seg } from './ui';
 
-type Mode = 'head' | 'write' | 'photo';
+type Mode = 'head' | 'write' | 'sheet' | 'photo';
 const SYMBOLS = ['∀', '∃', '∈', '⊂', '∪', '∩', '∅', '≤', '≥', '≠', '→', '⇒', '⇔', '∞', '∫', '∑', '‖·‖', '⟨·,·⟩', 'ε', 'δ', 'μ', 'λ', 'σ', '∎'];
 const toGrade = (s: number): Grade => (s < 5 ? 0 : s < 8 ? 1 : 2);
 const num = (n: number) => String(n).replace('.', ',');
@@ -16,9 +18,11 @@ const SOURCE: Partial<Record<Card['source'], string>> = {
 };
 
 export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) => void }) {
-  const { settings, reviews, subjects, now, saveAttempt, saveCard, showToast } = useStore();
+  const { settings, reviews, subjects, now, saveAttempt, saveCard, saveSheet, loadInk, showToast } = useStore();
+  const sheet = useDraft(card.id);
+  const [pad, setPad] = useState(false);
   const draftKey = 'estudio:texto:' + card.id;
-  const [mode, setMode] = useState<Mode>('head');
+  const [mode, setMode] = useState<Mode>(onGrade && sheet ? 'sheet' : 'head');
   const [open, setOpen] = useState(false);
   const [es, setEs] = useState(false);
   const [hints, setHints] = useState(0);
@@ -57,18 +61,22 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
   const run = async () => {
     setBusy(true); setErr('');
     try {
-      const r = await correct(settings.geminiKey!, settings.geminiModel ?? '', card, mode === 'write' ? [{ text }] : photos.map((p) => p.part));
+      const parts: Part[] = mode === 'write' ? [{ text }] : mode === 'photo' ? photos.map((p) => p.part)
+        : (await loadInk(sheet!)).map(decode).filter((p) => p.length).map((p) => ({ inline_data: { mime_type: 'image/jpeg', data: toJpeg(p, sheet!.paper, 1400, 0.85).split(',')[1] } }));
+      const r = await correct(settings.geminiKey!, settings.geminiModel ?? '', card, parts);
       setRes(r); setScore(r.score);
     } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
   const finish = (g: Grade) => {
-    if (res) void saveAttempt({ id: uid(), card: card.id, at: new Date().toISOString(), mode: mode === 'photo' ? 'photo' : 'write', ...(mode === 'write' ? { text } : {}), score, proposed: res.score, good: res.good, missing: res.missing, english: res.english, comment: res.comment });
+    if (res) void saveAttempt({ id: uid(), card: card.id, at: new Date().toISOString(), mode: mode === 'head' ? 'write' : mode, ...(mode === 'write' ? { text } : {}), ...(mode === 'sheet' && sheet ? { sheet: sheet.id } : {}), score, proposed: res.score, good: res.good, missing: res.missing, english: res.english, comment: res.comment });
     if (res || mode === 'write') setText('');
+    // La hoja queda en tu historial con la nota de hoy.
+    if (sheet) saveSheet({ ...sheet, done: true, grade: g, ...(res && mode === 'sheet' ? { score } : {}) });
     onGrade?.(g);
   };
   const flag = () => { void saveCard({ ...card, flagged: card.flagged ? undefined : 'No me cuadra' }); showToast(card.flagged ? 'Marca quitada' : 'Marcada para revisar'); };
-  const ready = mode === 'write' ? text.trim().length > 3 : photos.length > 0;
+  const ready = mode === 'write' ? text.trim().length > 3 : mode === 'sheet' ? !!sheet : photos.length > 0;
 
   return (
     <div className="study">
@@ -85,13 +93,17 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
           {card.hints.slice(0, hints).map((h, i) => <div className="hint" key={i}><b>{i + 1}</b><Md>{h}</Md></div>)}
         </section>}
 
-        {onGrade && <Seg<Mode> label="Cómo respondes" value={mode} onChange={(m) => { setMode(m); setRes(null); setErr(''); }} options={[['head', 'De cabeza', 'head'], ['write', 'Escribir', 'pen'], ['photo', 'Foto', 'cam']]} />}
+        {onGrade && <Seg<Mode> label="Cómo respondes" value={mode} onChange={(m) => { setMode(m); setRes(null); setErr(''); if (m === 'sheet') setPad(true); }} options={[['head', 'Cabeza', 'head'], ['write', 'Teclado', 'kbd'], ['sheet', 'Hoja', 'pen'], ['photo', 'Foto', 'cam']]} />}
 
         {mode === 'write' && <div className="stack tight">
           <label className="small strong muted" htmlFor="ans">Tu respuesta</label>
           <textarea id="ans" ref={area} className="input" rows={6} value={text} onChange={(e) => setText(e.target.value)} />
           <div className="symbols">{SYMBOLS.map((s) => <button key={s} onClick={() => insert(s)}>{s}</button>)}</div>
         </div>}
+        {mode === 'sheet' && (sheet
+          ? <button className="card sheet-open" onClick={() => setPad(true)}>{sheet.thumb && <img src={sheet.thumb} alt="" />}<span className="grow"><b>Seguir en la hoja</b><span className="small muted">{sheet.pages.length === 1 ? '1 página' : `${sheet.pages.length} páginas`}, guardada</span></span><Icon name="right" /></button>
+          : <button className="btn" onClick={() => setPad(true)}><Icon name="page" size={18} />Abrir una hoja en blanco</button>)}
+        {pad && <Pad card={card} sheet={sheet} onClose={() => setPad(false)} />}
         {mode === 'photo' && <div className="stack">
           <input ref={file} id="ph" type="file" accept="image/*" multiple hidden onChange={(e) => { void addPhotos(e.target.files); e.target.value = ''; }} />
           {photos.length > 0 && <div className="photos">{photos.map((p, i) => <div key={p.url}><img src={p.url} alt={`Hoja ${i + 1}`} /><button className="icon-btn" aria-label={`Quitar la hoja ${i + 1}`} onClick={() => setPhotos(photos.filter((x) => x !== p))}><Icon name="x" size={16} /></button></div>)}</div>}
@@ -130,7 +142,7 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
           </section>}
           {card.es && (es ? <section className="card"><h2>En español</h2><Md>{card.es}</Md></section> : <button className="btn" onClick={() => setEs(true)}>Ver en español</button>)}
         </>}
-        {onGrade && (open || res) && <div className="grades">{(['Mal', 'Regular', 'Bien'] as const).map((l, i) => <button key={l} className={suggested === i ? 'on' : ''} onClick={() => finish(i as Grade)}><b>{l}</b><span>{inDays(i as Grade)}</span></button>)}</div>}
+        {onGrade && (open || res) && <div className="grades">{GRADES.map((l, i) => <button key={l} className={suggested === i ? 'on' : ''} onClick={() => finish(i as Grade)}><b>{l}</b><span>{inDays(i as Grade)}</span></button>)}</div>}
       </div>
     </div>
   );

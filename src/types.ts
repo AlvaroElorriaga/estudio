@@ -46,6 +46,7 @@ export interface Card {
 
 /** 0 = mal, 1 = regular, 2 = bien */
 export type Grade = 0 | 1 | 2;
+export const GRADES = ['Mal', 'Regular', 'Bien'] as const;
 
 export interface Review {
   id: string; // el mismo id que la ficha
@@ -96,8 +97,9 @@ export interface Attempt {
   id: string;
   card: string;
   at: string; // ISO
-  mode: 'write' | 'photo';
+  mode: 'write' | 'photo' | 'sheet';
   text?: string;
+  sheet?: string;
   score: number; // 0 a 10
   proposed: number;
   good: string[];
@@ -105,6 +107,24 @@ export interface Attempt {
   english: string[];
   comment: string;
 }
+
+/** Una hoja escrita a mano. La tinta va aparte (InkPage), para que la app abra rápido. */
+export interface InkSheet {
+  id: string;
+  card: string;
+  title: string; // por si se borra la ficha
+  at: string; // ISO
+  day: string; // AAAA-MM-DD
+  /** Versión de cada página: dice si la copia de este dispositivo está al día. */
+  pages: number[];
+  paper: number;
+  thumb?: string;
+  /** Terminada: ya has puesto la nota. */
+  done?: boolean;
+  grade?: Grade;
+  score?: number;
+}
+export interface InkPage { id: string; rev: number; ink: string }
 
 export interface Settings {
   id: 'main';
@@ -137,4 +157,6 @@ export interface Pack {
   reviews?: Review[];
   days?: Day[];
   attempts?: Attempt[];
+  sheets?: InkSheet[];
+  ink?: InkPage[];
 }
