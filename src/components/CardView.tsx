@@ -57,6 +57,7 @@ export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g:
   useEffect(() => {
     if (!pending || busy || seen.current.has(pending.id)) return;
     seen.current.add(pending.id);
+    if (pending.text) setText((t) => t || pending.text!);
     setMode(pending.mode); setAttempt(pending); setRes({ ...pending, score: pending.proposed }); setScore(pending.score);
   }, [pending, busy]);
   const urls = useRef<string[]>([]);
@@ -124,6 +125,16 @@ export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g:
   const flag = () => { void saveCard({ ...card, flagged: card.flagged ? undefined : 'No me cuadra' }); showToast(card.flagged ? 'Marca quitada' : 'Marcada para revisar'); };
   const ready = mode === 'write' ? text.trim().length > 3 : mode === 'sheet' ? !!sheet : photos.length > 0;
 
+  // También después de Gemini: la corrección de Claude sustituye a la suya y la de Gemini queda en el historial.
+  const claude = onLater && mode !== 'head' && attempt?.by !== 'claude' && <>
+    <div className="two">
+      <button className="btn" disabled={!ready || busy || saving} onClick={() => void forClaude(false)}><Icon name="send" size={18} />{res ? 'Corregir también con Claude' : 'Corregir con Claude'}</button>
+      <button className="btn" disabled={!ready || busy || saving} onClick={() => void forClaude(true)}><Icon name="clock" size={18} />Dejar para luego</button>
+    </div>
+    {res && mode === 'photo' && !photos.length && <span className="small muted">Para enviársela a Claude, vuelve a elegir la foto arriba: al salir de la ficha no se guarda.</span>}
+  </>;
+  const waitingNote = onLater && waiting && attempt?.by !== 'claude' && <button className="note" onClick={() => setSend(true)}>{waiting.sent ? 'Esperando la corrección de Claude.' : 'Tienes una respuesta guardada para Claude.'} <b>{waiting.sent ? 'Pegarla' : 'Enviarla'}</b></button>;
+
   return (
     <div className="study">
       <div className="stack">
@@ -158,11 +169,7 @@ export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g:
         {mode !== 'head' && !res && (settings.geminiKey
           ? <button className="btn primary" disabled={!ready || busy} onClick={run}><Icon name="check" size={18} />{busy ? `Corrigiendo… ${secs} s` : 'Corregir'}</button>
           : <Link to="/ajustes" className="note">Para que la IA corrija, pon tu clave de Gemini en Ajustes. Mientras tanto, compara tú con la solución.</Link>)}
-        {onLater && mode !== 'head' && !res && <div className="two">
-          <button className="btn" disabled={!ready || busy || saving} onClick={() => void forClaude(false)}><Icon name="send" size={18} />Corregir con Claude</button>
-          <button className="btn" disabled={!ready || busy || saving} onClick={() => void forClaude(true)}><Icon name="clock" size={18} />Dejar para luego</button>
-        </div>}
-        {onLater && waiting && !res && <button className="note" onClick={() => setSend(true)}>{waiting.sent ? 'Esperando la corrección de Claude.' : 'Tienes una respuesta guardada para Claude.'} <b>{waiting.sent ? 'Pegarla' : 'Enviarla'}</b></button>}
+        {!res && <>{claude}{waitingNote}</>}
         {send && waiting && <ClaudeSheet codes={[waiting.code]} onClose={() => setSend(false)} />}
         {busy && secs >= 10 && <span className="small muted">Puede tardar hasta 2 minutos y medio. No cierres la app.</span>}
         {err && <div className="note bad" role="alert">{err}</div>}
@@ -179,6 +186,7 @@ export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g:
           {attempt?.solution && <details><summary><b>Solución de Claude</b></summary><Md>{attempt.solution}</Md></details>}
           <span className="small muted">La IA se puede equivocar. La nota la decides tú.</span>
         </section>}
+        {res && <>{claude}{waitingNote}</>}
       </div>
 
       <div className="stack">
