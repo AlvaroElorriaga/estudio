@@ -107,6 +107,8 @@ export interface Attempt {
   missing: string[];
   english: string[];
   comment: string;
+  by?: 'claude'; // sin nada: Gemini
+  solution?: string; // la que escribió Claude
 }
 
 /** Una hoja escrita a mano. La tinta va aparte (InkPage), para que la app abra rápido. */

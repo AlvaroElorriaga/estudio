@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { newCode, parseReply, pdf, wrap } from './claude';
+
+const one = (code: string, extra = '') => `@@@ ${code}
+NOTA: 6,5
+FALLOS:
+- Falta la función que domina, $|f_n| \\le g$ con $\\nu(g)<\\infty$
+  y no dices que es integrable
+- El orden de $\\forall\\varepsilon$
+BIEN:
+- El planteamiento
+INGLES:
+- we have that exists -> there exists
+COMENTARIO:
+Casi está.
+SOLUCION:
+Let $f_n \\to f$.
+NOTA: esto es parte de la solución
+$$\\int f_n \\, d\\mu \\to \\int f \\, d\\mu$$
+${extra}`;
+
+describe('leer la corrección de Claude', () => {
+  it('lee una pregunta sin estropear el LaTeX', () => {
+    const { replies: [r], cut, bad } = parseReply('Aquí tienes:\n```\n' + one('K7CF') + '@@@ FIN\n```\nSuerte.');
+    expect(r.code).toBe('K7CF'); expect(r.score).toBe(6.5);
+    expect(r.missing).toEqual(['Falta la función que domina, $|f_n| \\le g$ con $\\nu(g)<\\infty$ y no dices que es integrable', 'El orden de $\\forall\\varepsilon$']);
+    expect(r.good).toEqual(['El planteamiento']); expect(r.english).toHaveLength(1); expect(r.comment).toBe('Casi está.');
+    expect(r.solution).toBe('Let $f_n \\to f$.\nNOTA: esto es parte de la solución\n$$\\int f_n \\, d\\mu \\to \\int f \\, d\\mu$$');
+    expect(cut).toBe(false); expect(bad).toEqual([]);
+  });
+  it('lee varias seguidas', () => {
+    expect(parseReply(one('K7CF') + one('AAAA') + '@@@ FIN').replies.map((r) => r.code)).toEqual(['K7CF', 'AAAA']);
+  });
+  it('si está cortada, no usa la última', () => {
+    const x = parseReply(one('K7CF') + one('AAAA'));
+    expect(x.cut).toBe(true); expect(x.replies.map((r) => r.code)).toEqual(['K7CF']);
+  });
+  it('avisa de las que no traen nota y no se inventa nada con otro texto', () => {
+    expect(parseReply('@@@ K7CF\nFALLOS:\n- a\n@@@ FIN').bad).toEqual(['K7CF']);
+    expect(parseReply('hola')).toEqual({ replies: [], cut: false, bad: [] });
+  });
+  it('acepta «ninguno», negritas en los títulos y otros estilos de fórmula', () => {
+    const [r] = parseReply('@@@ k7cf\r\n**NOTA:** 10/10\r\n**FALLOS:**\r\n- Ninguno\r\nSOLUCIÓN:\r\n## Paso 1\r\nSea \\(x\\) y \\[y\\]\r\n@@@ FIN').replies;
+    expect(r).toMatchObject({ code: 'K7CF', score: 10, missing: [], solution: '**Paso 1**\nSea $x$ y $$y$$' });
+  });
+});
+it('los códigos no se repiten', () => { expect(newCode()).toMatch(/^[A-Z0-9]{4}$/); });
+it('parte las líneas largas sin perder texto', () => {
+  const l = wrap('hola que tal ' + 'x'.repeat(25), 10, (s) => s.length);
+  expect(l.every((x) => x.length <= 10)).toBe(true); expect(l.join('').replace(/ /g, '')).toBe('holaquetal' + 'x'.repeat(25));
+});
+it('el índice del PDF apunta a cada objeto', () => {
+  const s = new TextDecoder('latin1').decode(pdf([{ jpeg: new Uint8Array([1, 2]), w: 10, h: 20 }, { jpeg: new Uint8Array([200, 255, 3]), w: 10, h: 10 }]));
+  const x = Number(s.match(/startxref\n(\d+)/)![1]);
+  expect(s.slice(x, x + 4)).toBe('xref');
+  [...s.matchAll(/^(\d{10}) 00000 n /gm)].forEach((m, i) => expect(s.slice(Number(m[1])).startsWith(`${i + 1} 0 obj`)).toBe(true));
+});

@@ -8,12 +8,17 @@ import { ImportButton } from '../components/ImportButton';
 import { addDays, cap, DAY1, dayLabel, dayNum, diff, fmtMin, monday, monthName } from '../lib/dates';
 import { minutesOn, quickPick } from '../lib/plan';
 import { start } from '../lib/session';
+import { fresh } from '../lib/claude';
+import { useOutbox } from '../lib/outbox';
 
 export function Today() {
-  const { now, subjects, cards, reviews, days, settings, plan, tasks, replanToday, showToast } = useStore();
+  const { now, subjects, cards, reviews, days, settings, plan, tasks, attempts, card, replanToday, showToast } = useStore();
   const nav = useNavigate();
   const [sel, setSel] = useState(now);
   const rows = useRows(sel);
+  const box = useOutbox().filter((p) => card[p.card]), unsent = box.filter((p) => !p.sent).length;
+  const back = new Set(attempts.filter((a) => a.by === 'claude' && fresh(a)).map((a) => a.card)).size;
+  const claude = [unsent && `${unsent} por enviar`, box.length - unsent && `${box.length - unsent} esperando corrección`, back && `${back} por poner nota`].filter(Boolean).join(' · ');
   const next = subjects.filter((s) => s.exam && s.exam >= now).sort((a, b) => a.exam!.localeCompare(b.exam!))[0];
   const left = next ? diff(now, next.exam!) : 0;
   const quick = quickPick(cards, reviews, now);
@@ -55,6 +60,7 @@ export function Today() {
       <SecretaryButton />
       <Agenda date={sel} />
       {sel === now && <>
+        {claude && <Link to="/claude" className="card sheet-open"><Icon name="send" /><span className="grow"><b>Para Claude</b><span className="small muted">{claude}</span></span><Icon name="right" /></Link>}
         {quick.length > 0 && <button className="five" onClick={() => start(nav, '5 minutos', quick)}><Icon name="bolt" size={24} /><span className="grow"><b>¿Tienes 5 minutos?</b><span>{quick.length} fichas cortas, sin papel ni conexión</span></span><Icon name="right" /></button>}
         <div className="two">
           <button className="btn" onClick={() => nav('/temas')}><Icon name="cards" size={18} />Elegir tema</button>

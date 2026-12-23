@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../store/Store';
 import { correct, toPart, type Correction, type Part } from '../lib/ai';
+import { fresh, newCode, type Pending } from '../lib/claude';
+import { pendings, remove, save, useOutbox } from '../lib/outbox';
 import { uid } from '../lib/dates';
 import { decode, toJpeg } from '../lib/ink';
 import { applyGrade } from '../lib/plan';
 import { GRADES, KIND_LABEL, type Attempt, type Card, type Grade } from '../types';
+import { ClaudeSheet } from './Claude';
 import { Pad, useDraft } from './Pad';
 import { Icon, Md, Seg } from './ui';
 
@@ -17,8 +20,8 @@ const SOURCE: Partial<Record<Card['source'], string>> = {
   claude: 'Escrita por Claude, sin comprobar por el profesor.', ai: 'Añadida por la IA: no está en tus apuntes.',
 };
 
-export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) => void }) {
-  const { settings, reviews, subjects, now, attempts, saveAttempt, saveCard, saveSheet, loadInk, showToast } = useStore();
+export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g: Grade) => void; onLater?: () => void }) {
+  const { settings, reviews, subjects, now, attempts, saveAttempt, saveCard, saveSheet, sheets, loadInk, showToast } = useStore();
   const sheet = useDraft(card.id);
   const [pad, setPad] = useState(false);
   const draftKey = 'estudio:texto:' + card.id;
@@ -33,6 +36,9 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
   const [secs, setSecs] = useState(0);
   const [err, setErr] = useState('');
   const [res, setRes] = useState<Correction | null>(null);
+  const waiting = useOutbox().find((p) => p.card === card.id);
+  const [send, setSend] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [score, setScore] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -45,9 +51,9 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
     const t = setInterval(() => setSecs(Math.round((Date.now() - from) / 1000)), 1000);
     return () => clearInterval(t);
   }, [busy]);
-  // Si saliste sin poner la nota, la corrección de las últimas 12 horas vuelve a salir.
+  // Si saliste sin poner la nota, la corrección vuelve a salir.
   const seen = useRef(new Set<string>());
-  const pending = onGrade && attempts.find((a) => a.card === card.id && a.open && Date.now() - Date.parse(a.at) < 12 * 3600_000);
+  const pending = onGrade && attempts.find((a) => a.card === card.id && fresh(a));
   useEffect(() => {
     if (!pending || busy || seen.current.has(pending.id)) return;
     seen.current.add(pending.id);
@@ -74,12 +80,13 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
       try { const part = await toPart(f); const url = URL.createObjectURL(f); urls.current.push(url); setPhotos((p) => [...p, { url, part }]); } catch (e) { setErr((e as Error).message); }
     }
   };
+  const inkImages = async () => (await loadInk(sheet!)).map(decode).filter((p) => p.length).map((p) => toJpeg(p, sheet!.paper, 1400, 0.85));
   const run = async () => {
     setBusy(true); setErr('');
     const how = mode === 'head' ? 'write' : mode;
     try {
       const parts: Part[] = mode === 'write' ? [{ text }] : mode === 'photo' ? photos.map((p) => p.part)
-        : (await loadInk(sheet!)).map(decode).filter((p) => p.length).map((p) => ({ inline_data: { mime_type: 'image/jpeg', data: toJpeg(p, sheet!.paper, 1400, 0.85).split(',')[1] } }));
+        : (await inkImages()).map((u) => ({ inline_data: { mime_type: 'image/jpeg', data: u.split(',')[1] } }));
       const r = await correct(settings.geminiKey!, settings.geminiModel ?? '', card, parts);
       const a: Attempt = { id: uid(), card: card.id, at: new Date().toISOString(), mode: how, open: true, ...(how === 'write' ? { text } : {}), ...(how === 'sheet' && sheet ? { sheet: sheet.id } : {}), score: r.score, proposed: r.score, good: r.good, missing: r.missing, english: r.english, comment: r.comment };
       // Se guarda nada más llegar, aunque ya hayas salido de la ficha.
@@ -89,12 +96,29 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
     } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
+  /** Guarda la respuesta para Claude. Si ya había una de esta ficha, la cambia por esta. */
+  const forClaude = async (later: boolean) => {
+    if (mode === 'head' || saving) return;
+    setSaving(true); setErr('');
+    try {
+      const images = mode === 'photo' ? photos.map((p) => `data:image/jpeg;base64,${p.part.inline_data!.data}`) : mode === 'sheet' ? await inkImages() : [];
+      if (mode === 'sheet' && !images.length) throw new Error('La hoja está en blanco.');
+      const old = pendings().filter((p) => p.card === card.id).map((p) => p.code);
+      const p: Pending = { code: newCode(pendings().map((x) => x.code)), card: card.id, at: new Date().toISOString(), mode, images, ...(mode === 'write' ? { text } : {}), ...(mode === 'sheet' ? { sheet: sheet!.id } : {}) };
+      await save([p]);
+      if (old.length) await remove(old);
+      if (later) { showToast('Guardada para Claude'); onLater?.(); } else setSend(true);
+    } catch (e) { setErr((e as Error).message); }
+    setSaving(false);
+  };
   const close = (score: number) => { if (attempt) void saveAttempt({ ...attempt, open: undefined, score }); setAttempt(null); };
   const finish = (g: Grade) => {
     close(score);
-    if (res || mode === 'write') setText('');
+    // Se borra ya: al pasar de ficha, esta pantalla se cierra antes de poder guardarlo vacío.
+    if (res || mode === 'write') { setText(''); try { localStorage.removeItem(draftKey); } catch { /* nada */ } }
     // La hoja queda en tu historial con la nota de hoy.
-    if (sheet) saveSheet({ ...sheet, done: true, grade: g, ...(res && mode === 'sheet' ? { score } : {}) });
+    const used = (attempt?.sheet && sheets.find((s) => s.id === attempt.sheet)) || sheet;
+    if (used) saveSheet({ ...used, done: true, grade: g, ...(res && mode === 'sheet' ? { score } : {}) });
     onGrade?.(g);
   };
   const flag = () => { void saveCard({ ...card, flagged: card.flagged ? undefined : 'No me cuadra' }); showToast(card.flagged ? 'Marca quitada' : 'Marcada para revisar'); };
@@ -134,6 +158,12 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
         {mode !== 'head' && !res && (settings.geminiKey
           ? <button className="btn primary" disabled={!ready || busy} onClick={run}><Icon name="check" size={18} />{busy ? `Corrigiendo… ${secs} s` : 'Corregir'}</button>
           : <Link to="/ajustes" className="note">Para que la IA corrija, pon tu clave de Gemini en Ajustes. Mientras tanto, compara tú con la solución.</Link>)}
+        {onLater && mode !== 'head' && !res && <div className="two">
+          <button className="btn" disabled={!ready || busy || saving} onClick={() => void forClaude(false)}><Icon name="send" size={18} />Corregir con Claude</button>
+          <button className="btn" disabled={!ready || busy || saving} onClick={() => void forClaude(true)}><Icon name="clock" size={18} />Dejar para luego</button>
+        </div>}
+        {onLater && waiting && !res && <button className="note" onClick={() => setSend(true)}>{waiting.sent ? 'Esperando la corrección de Claude.' : 'Tienes una respuesta guardada para Claude.'} <b>{waiting.sent ? 'Pegarla' : 'Enviarla'}</b></button>}
+        {send && waiting && <ClaudeSheet codes={[waiting.code]} onClose={() => setSend(false)} />}
         {busy && secs >= 10 && <span className="small muted">Puede tardar hasta 2 minutos y medio. No cierres la app.</span>}
         {err && <div className="note bad" role="alert">{err}</div>}
 
@@ -146,6 +176,7 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
           </div>
           {res.english.length > 0 && <div><b className="small">Tu inglés</b>{res.english.map((m, i) => <div key={i} className="small">{m}</div>)}</div>}
           {res.comment && <Md className="muted">{res.comment}</Md>}
+          {attempt?.solution && <details><summary><b>Solución de Claude</b></summary><Md>{attempt.solution}</Md></details>}
           <span className="small muted">La IA se puede equivocar. La nota la decides tú.</span>
         </section>}
       </div>
