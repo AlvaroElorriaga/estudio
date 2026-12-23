@@ -11,6 +11,11 @@ export const FALLBACK_MODEL = 'gemini-flash-latest';
 
 export interface Part { text?: string; inline_data?: { mime_type: string; data: string } }
 
+/** Fallos pasajeros de Google: el modelo está saturado o ha tardado demasiado. */
+const BUSY = [500, 502, 503, 504];
+const WAITS = [1500, 4000];
+const codeOf = (e: unknown) => (e as { code?: number }).code ?? 0;
+
 async function call<T>(key: string, path: string, body?: unknown): Promise<T> {
   let r: Response;
   try {
@@ -26,14 +31,15 @@ async function call<T>(key: string, path: string, body?: unknown): Promise<T> {
     if (/api key|API_KEY|permission/i.test(msg) || r.status !== 400) throw new Error('La clave de Gemini no es válida. Revísala en Ajustes.');
     throw new Error('Gemini no entendió la petición: ' + msg);
   }
-  if (r.status === 429) throw new Error('Has llegado al límite gratis de Gemini por ahora. Prueba dentro de un rato.');
+  if (r.status === 429) throw Object.assign(new Error('Has llegado al límite gratis de Gemini por ahora. Prueba dentro de un rato.'), { code: 429 });
   if (r.status === 404) throw Object.assign(new Error('Modelo no encontrado'), { code: 404 });
+  if (BUSY.includes(r.status)) throw Object.assign(new Error('Gemini está saturado ahora mismo. Lo he intentado varias veces; prueba dentro de unos minutos.'), { code: r.status });
   if (!r.ok) throw new Error('Gemini respondió ' + r.status + '. Prueba otra vez en un momento.');
   return r.json();
 }
 
-/** Elige el mejor modelo «Flash» disponible con tu clave (cambian a menudo de nombre). */
-export async function pickModel(key: string): Promise<string> {
+/** Modelos «Flash» disponibles con tu clave, del mejor al peor (cambian a menudo de nombre). */
+async function flashModels(key: string): Promise<string[]> {
   const r = await call<{ models: { name: string; supportedGenerationMethods?: string[] }[] }>(key, '/models?pageSize=200');
   const names = r.models
     .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
@@ -41,8 +47,30 @@ export async function pickModel(key: string): Promise<string> {
     .filter((n) => /^gemini-[\d.]+-flash/.test(n) && !/lite|image|tts|live|audio|thinking|exp|embedding|robotics|computer|native/.test(n));
   const ver = (n: string) => parseFloat(n.match(/gemini-([\d.]+)/)?.[1] ?? '0');
   const stable = names.filter((n) => !/preview/.test(n));
-  const pool = (stable.length ? stable : names).sort((a, b) => ver(b) - ver(a) || a.length - b.length);
-  return pool[0] ?? FALLBACK_MODEL;
+  return (stable.length ? stable : names).sort((a, b) => ver(b) - ver(a) || a.length - b.length);
+}
+export async function pickModel(key: string): Promise<string> {
+  return (await flashModels(key))[0] ?? FALLBACK_MODEL;
+}
+
+/** Pide la respuesta. Si el modelo está saturado, espera y repite; si sigue igual, prueba con otros dos «Flash». */
+async function generate<T>(key: string, model: string, body: unknown): Promise<T> {
+  const ask = (m: string) => call<T>(key, `/models/${m}:generateContent`, body);
+  let busy: unknown;
+  for (let i = 0; i <= WAITS.length; i++) {
+    try { return await ask(model); }
+    catch (e) {
+      if (!BUSY.includes(codeOf(e))) throw e;
+      busy = e;
+      if (i < WAITS.length) await new Promise((ok) => setTimeout(ok, WAITS[i]));
+    }
+  }
+  const others = (await flashModels(key).catch(() => [])).filter((m) => m !== model).slice(0, 2);
+  for (const m of others) {
+    try { return await ask(m); }
+    catch (e) { if (![404, 429, ...BUSY].includes(codeOf(e))) throw e; }
+  }
+  throw busy;
 }
 
 async function json<T>(key: string, model: string, system: string, parts: Part[], schema: unknown): Promise<T> {
@@ -53,10 +81,10 @@ async function json<T>(key: string, model: string, system: string, parts: Part[]
     generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2 },
   };
   let r: Res;
-  try { r = await call<Res>(key, `/models/${model}:generateContent`, body); }
+  try { r = await generate<Res>(key, model, body); }
   catch (e) {
-    if ((e as { code?: number }).code !== 404) throw e;
-    r = await call<Res>(key, `/models/${model === FALLBACK_MODEL ? await pickModel(key) : FALLBACK_MODEL}:generateContent`, body);
+    if (codeOf(e) !== 404) throw e;
+    r = await generate<Res>(key, model === FALLBACK_MODEL ? await pickModel(key) : FALLBACK_MODEL, body);
   }
   const c = r.candidates?.[0];
   const text = c?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
