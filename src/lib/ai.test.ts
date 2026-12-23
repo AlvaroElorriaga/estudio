@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Card } from '../types';
-import { correct, LIMIT } from './ai';
+import { correct, PACE } from './ai';
 
 const card = { title: 't', front: 'f', back: 'b', keys: [] } as unknown as Card;
 const good = { candidates: [{ content: { parts: [{ text: JSON.stringify({ score: 7, good: [], missing: [], english: [], comment: '' }) }] } }] };
@@ -40,11 +40,11 @@ it('si el modelo no contesta, corta y prueba con otro', async () => {
   vi.stubGlobal('fetch', async (url: string, o: RequestInit) => (!url.includes(':generate') ? new Response(JSON.stringify(list)) : url.includes('gemini-3-flash') ? hang(o.signal!) : new Response(JSON.stringify(good))));
   expect(await run()).toBe(7);
 });
-it('si nada contesta, nunca pasa del doble del límite', async () => {
+it('si nada contesta, nunca pasa del límite', async () => {
   vi.stubGlobal('fetch', (_: string, o: RequestInit) => hang(o.signal!));
   const t = Date.now();
   expect(await run()).toMatch(/tardando demasiado/);
-  expect(Date.now() - t).toBeLessThanOrEqual(2 * LIMIT.correct);
+  expect(Date.now() - t).toBeLessThanOrEqual(PACE.correct.total);
 });
 it('corta también si la respuesta se queda a medias', async () => {
   vi.stubGlobal('fetch', async (url: string, o: RequestInit) => (!url.includes(':generate') ? new Response(JSON.stringify(list)) : url.includes('gemini-3-flash') ? { ok: true, status: 200, json: () => hang(o.signal!) } : new Response(JSON.stringify(good))));
@@ -53,10 +53,43 @@ it('corta también si la respuesta se queda a medias', async () => {
 it('si todos están saturados, lo dice', async () => {
   google(() => 503);
   expect(await run()).toMatch(/saturado/);
-  expect(asked).toHaveLength(4);
+  expect(asked).toHaveLength(9); // tres modelos, tres intentos cada uno
 });
-it('no insiste si se ha acabado el límite gratis', async () => {
+it('si se acaba el límite gratis de un modelo, prueba los demás una vez', async () => {
   google(() => 429);
-  expect(await run()).toMatch(/límite gratis/);
+  expect(await run()).toMatch(/límite gratis.*3-flash: 429, 2.5-flash: 429/);
+  expect(asked).toHaveLength(3);
+});
+it('no insiste si la clave está mal', async () => {
+  google(() => 403);
+  expect(await run()).toMatch(/clave/);
   expect(asked).toHaveLength(1);
+});
+/** Cada modelo contesta a los `after` ms, o nunca. */
+const slow = (after: Record<string, number>) => {
+  const bodies: Record<string, { generationConfig: { thinkingConfig?: unknown } }> = {};
+  vi.stubGlobal('fetch', (url: string, o: RequestInit) => {
+    const m = url.match(/models\/(.+):generateContent/)?.[1];
+    if (!m) return Promise.resolve(new Response(JSON.stringify(list)));
+    asked.push(m); bodies[m] = JSON.parse(String(o.body));
+    return Promise.race([hang(o.signal!), ...(m in after ? [new Promise<Response>((ok) => setTimeout(() => ok(new Response(JSON.stringify(good))), after[m]))] : [])]);
+  });
+  return bodies;
+};
+it('pide pensar poco, pero solo a los modelos que lo admiten', async () => {
+  const b = slow({ 'gemini-2.5-flash': 1000 });
+  expect(await run()).toBe(7);
+  expect(b['gemini-3-flash'].generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'LOW' });
+  expect(b['gemini-2.5-flash'].generationConfig.thinkingConfig).toBeUndefined();
+});
+it('no tira la respuesta del primero aunque tarde más de un minuto', async () => {
+  slow({ 'gemini-3-flash': 80_000 });
+  expect(await run()).toBe(7);
+  expect(asked).toEqual(['gemini-3-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+});
+it('avisa si ha corregido el modelo sencillo', async () => {
+  slow({ 'gemini-2.5-flash-lite': 1000 });
+  const p = correct('k', 'gemini-3-flash', card, []);
+  await vi.runAllTimersAsync();
+  expect((await p).comment).toMatch(/más sencillo/);
 });

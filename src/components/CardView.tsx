@@ -134,7 +134,7 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
         {mode !== 'head' && !res && (settings.geminiKey
           ? <button className="btn primary" disabled={!ready || busy} onClick={run}><Icon name="check" size={18} />{busy ? `Corrigiendo… ${secs} s` : 'Corregir'}</button>
           : <Link to="/ajustes" className="note">Para que la IA corrija, pon tu clave de Gemini en Ajustes. Mientras tanto, compara tú con la solución.</Link>)}
-        {busy && secs >= 10 && <span className="small muted">Puede tardar hasta 2 minutos. No cierres la app.</span>}
+        {busy && secs >= 10 && <span className="small muted">Puede tardar hasta 2 minutos y medio. No cierres la app.</span>}
         {err && <div className="note bad" role="alert">{err}</div>}
 
         {res && <section className="card stack">
