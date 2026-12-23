@@ -14,15 +14,30 @@ export interface Part { text?: string; inline_data?: { mime_type: string; data: 
 /** Fallos pasajeros de Google: el modelo está saturado o ha tardado demasiado. */
 const BUSY = [500, 502, 503, 504];
 const WAITS = [1500, 4000];
+const SLOW = 408;
+/** Lo máximo que se espera a cada intento, en ms. */
+export const LIMIT = { correct: 60_000, talk: 30_000, cards: 240_000 };
 const codeOf = (e: unknown) => (e as { code?: number }).code ?? 0;
 
-async function call<T>(key: string, path: string, body?: unknown): Promise<T> {
+async function call<T>(key: string, path: string, body?: unknown, ms = 15_000): Promise<T> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ms);
+  // El límite cubre también la descarga de la respuesta, no solo el primer byte.
+  try { return await send<T>(key, path, body, stop.signal); }
+  catch (e) {
+    if (stop.signal.aborted) throw Object.assign(new Error('Gemini está tardando demasiado en contestar. Prueba dentro de unos minutos.'), { code: SLOW });
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+async function send<T>(key: string, path: string, body: unknown, signal: AbortSignal): Promise<T> {
   let r: Response;
   try {
     r = await fetch(API + path, {
       method: body ? 'POST' : 'GET',
       headers: { 'x-goog-api-key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
       body: body ? JSON.stringify(body) : undefined,
+      signal,
     });
   } catch { throw new Error('No hay conexión. Para usar la IA necesitas internet.'); }
   if (r.status === 400 || r.status === 401 || r.status === 403) {
@@ -53,27 +68,35 @@ export async function pickModel(key: string): Promise<string> {
   return (await flashModels(key))[0] ?? FALLBACK_MODEL;
 }
 
-/** Pide la respuesta. Si el modelo está saturado, espera y repite; si sigue igual, prueba con otros dos «Flash». */
-async function generate<T>(key: string, model: string, body: unknown): Promise<T> {
-  const ask = (m: string) => call<T>(key, `/models/${m}:generateContent`, body);
-  let busy: unknown;
-  for (let i = 0; i <= WAITS.length; i++) {
-    try { return await ask(model); }
+/**
+ * Pide la respuesta. Si el modelo está saturado, espera y repite. Si sigue igual o no contesta en `limit` ms,
+ * prueba con otros dos «Flash» pensando menos, que es más rápido. En total nunca pasa de 2 × `limit`.
+ */
+async function generate<T>(key: string, model: string, body: Body, limit: number): Promise<T> {
+  const end = Date.now() + 2 * limit;
+  const ask = (m: string, b: Body) => call<T>(key, `/models/${m}:generateContent`, b, Math.min(limit, end - Date.now()));
+  let first: unknown;
+  for (let i = 0; i <= WAITS.length && end > Date.now(); i++) {
+    try { return await ask(model, body); }
     catch (e) {
-      if (!BUSY.includes(codeOf(e))) throw e;
-      busy = e;
+      if (![SLOW, ...BUSY].includes(codeOf(e))) throw e;
+      first = e;
+      if (codeOf(e) === SLOW) break;
       if (i < WAITS.length) await new Promise((ok) => setTimeout(ok, WAITS[i]));
     }
   }
   const others = (await flashModels(key).catch(() => [])).filter((m) => m !== model).slice(0, 2);
   for (const m of others) {
-    try { return await ask(m); }
-    catch (e) { if (![404, 429, ...BUSY].includes(codeOf(e))) throw e; }
+    if (end <= Date.now()) break;
+    const quick = /^gemini-[3-9]/.test(m) ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: 'low' } } } : body;
+    // Si el de reserva también falla, cuenta el fallo del primero.
+    try { return await ask(m, quick); } catch { /* siguiente */ }
   }
-  throw busy;
+  throw first;
 }
+interface Body { generationConfig: Record<string, unknown>; [k: string]: unknown }
 
-async function json<T>(key: string, model: string, system: string, parts: Part[], schema: unknown): Promise<T> {
+async function json<T>(key: string, model: string, system: string, parts: Part[], schema: unknown, limit: number): Promise<T> {
   type Res = { candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]; promptFeedback?: { blockReason?: string } };
   const body = {
     systemInstruction: { parts: [{ text: system }] },
@@ -81,10 +104,10 @@ async function json<T>(key: string, model: string, system: string, parts: Part[]
     generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.2 },
   };
   let r: Res;
-  try { r = await generate<Res>(key, model, body); }
+  try { r = await generate<Res>(key, model, body, limit); }
   catch (e) {
     if (codeOf(e) !== 404) throw e;
-    r = await generate<Res>(key, model === FALLBACK_MODEL ? await pickModel(key) : FALLBACK_MODEL, body);
+    r = await generate<Res>(key, model === FALLBACK_MODEL ? await pickModel(key) : FALLBACK_MODEL, body, limit);
   }
   const c = r.candidates?.[0];
   const text = c?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
@@ -112,7 +135,7 @@ export async function correct(key: string, model: string, card: Card, answer: Pa
   const ctx = `QUESTION (${card.ref ?? ''} ${card.title}):\n${card.front}\n\nREFERENCE ANSWER:\n${card.back}\n\nKEY POINTS:\n${card.keys.map((k) => '- ' + k).join('\n')}\n\nSTUDENT ANSWER:`;
   const r = await json<Correction>(key, model || FALLBACK_MODEL, CORRECT, [{ text: ctx }, ...answer], {
     type: 'OBJECT', properties: { score: { type: 'NUMBER' }, good: L, missing: L, english: L, comment: S }, required: ['score', 'good', 'missing', 'english', 'comment'],
-  });
+  }, LIMIT.correct);
   return { ...r, score: Math.min(10, Math.max(0, Math.round((r.score ?? 0) * 2) / 2)), good: r.good ?? [], missing: r.missing ?? [], english: r.english ?? [], comment: r.comment ?? '' };
 }
 
@@ -151,7 +174,7 @@ export async function talk(key: string, model: string, calendar: string, history
     type: 'OBJECT', required: ['reply', 'orders'], properties: { reply: S, orders: { type: 'ARRAY', items: {
       type: 'OBJECT', required: ['type'], properties: { type: { type: 'STRING', enum: ORDERS }, date: S, time: S, minutes: { type: 'INTEGER' }, title: S, id: S },
     } } },
-  });
+  }, LIMIT.talk);
   // Un campo vacío es lo mismo que no ponerlo.
   const orders = (r.orders ?? []).filter((o) => ORDERS.includes(o.type)).map((o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v !== null)) as unknown as Order);
   return { reply: (r.reply ?? '').trim(), orders };
@@ -176,7 +199,7 @@ export async function makeCards(key: string, model: string, files: Part[], subje
       type: 'OBJECT', required: ['kind', 'title', 'front', 'back'],
       properties: { kind: { type: 'STRING', enum: ['def', 'thm', 'proof', 'example', 'error', 'exercise'] }, ref: S, title: S, front: S, back: S, es: S, keys: L, hints: L, minutes: { type: 'NUMBER' }, weight: { type: 'INTEGER' }, extra: { type: 'BOOLEAN' } },
     } } },
-  });
+  }, LIMIT.cards);
   const stamp = uid();
   return (r.cards ?? []).filter((c) => c.title && c.front).map((c, i) => ({
     id: `${stamp}-${i}`, subject: subject.id, topic, kind: c.kind, title: c.title, front: c.front, back: c.back ?? '', es: c.es,

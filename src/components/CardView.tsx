@@ -30,6 +30,7 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
   const [text, setText] = useState(() => { try { return localStorage.getItem(draftKey) ?? ''; } catch { return ''; } });
   const [photos, setPhotos] = useState<{ url: string; part: Part }[]>([]);
   const [busy, setBusy] = useState(false);
+  const [secs, setSecs] = useState(0);
   const [err, setErr] = useState('');
   const [res, setRes] = useState<Correction | null>(null);
   const [score, setScore] = useState(0);
@@ -37,6 +38,12 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => { try { if (text) localStorage.setItem(draftKey, text); else localStorage.removeItem(draftKey); } catch { /* sin espacio */ } }, [text, draftKey]);
+  useEffect(() => {
+    if (!busy) return;
+    const from = Date.now(); setSecs(0);
+    const t = setInterval(() => setSecs(Math.round((Date.now() - from) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
   const urls = useRef<string[]>([]);
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
@@ -110,8 +117,9 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
           {photos.length < 5 && <button className="btn" onClick={() => file.current?.click()}><Icon name="cam" size={18} />{photos.length ? 'Añadir otra hoja' : 'Hacer o elegir foto'}</button>}
         </div>}
         {mode !== 'head' && !res && (settings.geminiKey
-          ? <button className="btn primary" disabled={!ready || busy} onClick={run}><Icon name="check" size={18} />{busy ? 'Corrigiendo…' : 'Corregir'}</button>
+          ? <button className="btn primary" disabled={!ready || busy} onClick={run}><Icon name="check" size={18} />{busy ? `Corrigiendo… ${secs} s` : 'Corregir'}</button>
           : <Link to="/ajustes" className="note">Para que la IA corrija, pon tu clave de Gemini en Ajustes. Mientras tanto, compara tú con la solución.</Link>)}
+        {busy && secs >= 10 && <span className="small muted">Puede tardar hasta 2 minutos. No cierres la app.</span>}
         {err && <div className="note bad" role="alert">{err}</div>}
 
         {res && <section className="card stack">

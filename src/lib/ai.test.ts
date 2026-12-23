@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Card } from '../types';
-import { correct } from './ai';
+import { correct, LIMIT } from './ai';
 
 const card = { title: 't', front: 'f', back: 'b', keys: [] } as unknown as Card;
 const good = { candidates: [{ content: { parts: [{ text: JSON.stringify({ score: 7, good: [], missing: [], english: [], comment: '' }) }] } }] };
@@ -33,6 +33,22 @@ it('cambia de modelo si el primero sigue saturado', async () => {
   google((m) => (m === 'gemini-3-flash' ? 503 : 200));
   expect(await run()).toBe(7);
   expect(asked.at(-1)).toBe('gemini-2.5-flash');
+});
+/** Una petición que Google deja colgada: solo termina si la app la corta. */
+const hang = (signal: AbortSignal) => new Promise<Response>((_, no) => signal.addEventListener('abort', () => no(new Error('abort'))));
+it('si el modelo no contesta, corta y prueba con otro', async () => {
+  vi.stubGlobal('fetch', async (url: string, o: RequestInit) => (!url.includes(':generate') ? new Response(JSON.stringify(list)) : url.includes('gemini-3-flash') ? hang(o.signal!) : new Response(JSON.stringify(good))));
+  expect(await run()).toBe(7);
+});
+it('si nada contesta, nunca pasa del doble del límite', async () => {
+  vi.stubGlobal('fetch', (_: string, o: RequestInit) => hang(o.signal!));
+  const t = Date.now();
+  expect(await run()).toMatch(/tardando demasiado/);
+  expect(Date.now() - t).toBeLessThanOrEqual(2 * LIMIT.correct);
+});
+it('corta también si la respuesta se queda a medias', async () => {
+  vi.stubGlobal('fetch', async (url: string, o: RequestInit) => (!url.includes(':generate') ? new Response(JSON.stringify(list)) : url.includes('gemini-3-flash') ? { ok: true, status: 200, json: () => hang(o.signal!) } : new Response(JSON.stringify(good))));
+  expect(await run()).toBe(7);
 });
 it('si todos están saturados, lo dice', async () => {
   google(() => 503);
