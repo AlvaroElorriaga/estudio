@@ -13,7 +13,8 @@ export interface Part { text?: string; inline_data?: { mime_type: string; data: 
 
 /** Fallos pasajeros de Google: el modelo está saturado o ha tardado demasiado. */
 const BUSY = [500, 502, 503, 504];
-const WAITS = [1500, 4000];
+/** Solo se repite una vez, y solo con el modelo principal, para no gastar el límite gratis. */
+const RETRY = 2500;
 const SLOW = 408;
 /**
  * `total`: lo máximo que se espera, en ms. `next`: si no hay respuesta en ese tiempo, se pregunta también a otro modelo.
@@ -21,11 +22,24 @@ const SLOW = 408;
  */
 export interface Pace { total: number; next: number; low: boolean }
 export const PACE: Record<'correct' | 'talk' | 'cards', Pace> = {
-  correct: { total: 150_000, next: 20_000, low: true },
-  talk: { total: 60_000, next: 12_000, low: true },
+  correct: { total: 150_000, next: 45_000, low: true },
+  talk: { total: 60_000, next: 20_000, low: true },
   cards: { total: 480_000, next: 120_000, low: false },
 };
 const codeOf = (e: unknown) => (e as { code?: number }).code ?? 0;
+
+/** Hora de aquí a la que Google renueva el límite diario: medianoche en California. */
+export function resetTime(now = new Date()): string {
+  const [h, m] = now.toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles', hour: '2-digit', minute: '2-digit' }).split(':').map(Number);
+  return new Date(now.getTime() + (1440 - h * 60 - m) * 60_000).toLocaleTimeString('es-ES', { hour: 'numeric', minute: '2-digit' });
+}
+/** Google distingue entre pedir demasiado seguido y haber gastado el día, pero lo dice en la letra pequeña del error. */
+function limitText(body: string): string {
+  if (/per_?day|quota_exceeded|daily/i.test(body)) return `Has gastado el límite gratis de Gemini de hoy. Se renueva a las ${resetTime()}.`;
+  const s = Math.ceil(Number(body.match(/"retryDelay":\s*"([\d.]+)s"/)?.[1] ?? 0));
+  if (s || /per_?minute|rate_limit_exceeded/i.test(body)) return `Demasiadas peticiones seguidas a Gemini. Espera ${s > 60 ? Math.ceil(s / 60) + ' minutos' : (s || 60) + ' segundos'} y prueba otra vez.`;
+  return `Has llegado al límite gratis de Gemini. Espera un par de minutos; si sigue igual, se renueva a las ${resetTime()}.`;
+}
 
 async function call<T>(key: string, path: string, body?: unknown, ms = 15_000, outer?: AbortSignal): Promise<T> {
   const stop = new AbortController();
@@ -55,9 +69,9 @@ async function send<T>(key: string, path: string, body: unknown, signal: AbortSi
     if (/api key|API_KEY|permission/i.test(msg) || r.status !== 400) throw new Error('La clave de Gemini no es válida. Revísala en Ajustes.');
     throw new Error('Gemini no entendió la petición: ' + msg);
   }
-  if (r.status === 429) throw Object.assign(new Error('Has llegado al límite gratis de Gemini por ahora. Prueba dentro de un rato.'), { code: 429 });
+  if (r.status === 429) throw Object.assign(new Error(limitText(await r.text().catch(() => ''))), { code: 429 });
   if (r.status === 404) throw Object.assign(new Error('Modelo no encontrado'), { code: 404 });
-  if (BUSY.includes(r.status)) throw Object.assign(new Error('Gemini está saturado ahora mismo. Lo he intentado varias veces; prueba dentro de unos minutos.'), { code: r.status });
+  if (BUSY.includes(r.status)) throw Object.assign(new Error('Gemini está saturado ahora mismo. Prueba dentro de unos minutos.'), { code: r.status });
   if (!r.ok) throw new Error('Gemini respondió ' + r.status + '. Prueba otra vez en un momento.');
   return r.json();
 }
@@ -94,12 +108,12 @@ async function generate<T>(key: string, model: string, body: Body, pace: Pace): 
     // Los modelos anteriores a Gemini 3 no admiten «thinkingLevel».
     const low = pace.low && /^gemini-([3-9]|\d\d|flash-latest)/.test(m);
     const b = low ? { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: 'LOW' } } } : body;
-    for (let i = 0; ; i++) {
-      try { return await call<T>(key, `/models/${m}:generateContent`, b, end - Date.now(), stop.signal); }
-      catch (e) {
-        if (!BUSY.includes(codeOf(e)) || i >= WAITS.length || stop.signal.aborted) throw e;
-        await new Promise((ok) => setTimeout(ok, WAITS[i]));
-      }
+    const send = () => call<T>(key, `/models/${m}:generateContent`, b, end - Date.now(), stop.signal);
+    try { return await send(); }
+    catch (e) {
+      if (!BUSY.includes(codeOf(e)) || m !== model || stop.signal.aborted) throw e;
+      await new Promise((ok) => setTimeout(ok, RETRY));
+      return send();
     }
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -111,17 +125,20 @@ async function generate<T>(key: string, model: string, body: Body, pace: Pace): 
         alive++;
         clearTimeout(timer); timer = setTimeout(() => void more(), pace.next);
         ask(m).then((r) => ok({ r, model: m }), (e: Error) => {
+          if (stop.signal.aborted) return; // ya contestó otro
           alive--;
           const code = codeOf(e);
           // Clave mala, sin conexión o petición incorrecta: con otro modelo pasaría lo mismo.
           if (!code && m === model) return no(e);
-          first ??= e;
+          // Si alguno solo estaba ocupado, merece la pena volver a probar pronto: ese es el mensaje útil.
+          if (!first || (codeOf(first) === 429 && [SLOW, ...BUSY].includes(code))) first = e;
           log.push(`${m.replace(/^gemini-/, '')}: ${code === SLOW ? 'sin respuesta' : code || 'error'}`);
           void more();
         });
       };
       const more = async () => {
         const list = await others;
+        if (stop.signal.aborted) return;
         if (used < list.length && Date.now() < end) launch(list[used++]);
         else if (!alive) no(new Error(`${first!.message} (${log.join(', ')})`));
       };

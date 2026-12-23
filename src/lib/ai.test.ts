@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Card } from '../types';
-import { correct, PACE } from './ai';
+import { correct, PACE, resetTime } from './ai';
 
 const card = { title: 't', front: 'f', back: 'b', keys: [] } as unknown as Card;
 const good = { candidates: [{ content: { parts: [{ text: JSON.stringify({ score: 7, good: [], missing: [], english: [], comment: '' }) }] } }] };
@@ -25,9 +25,9 @@ beforeEach(() => { asked = []; vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it('repite si Gemini responde 503 y luego se recupera', async () => {
-  google((_, n) => (n < 3 ? 503 : 200));
+  google((_, n) => (n < 2 ? 503 : 200));
   expect(await run()).toBe(7);
-  expect(asked).toEqual(Array(3).fill('gemini-3-flash'));
+  expect(asked).toEqual(Array(2).fill('gemini-3-flash'));
 });
 it('cambia de modelo si el primero sigue saturado', async () => {
   google((m) => (m === 'gemini-3-flash' ? 503 : 200));
@@ -53,12 +53,28 @@ it('corta también si la respuesta se queda a medias', async () => {
 it('si todos están saturados, lo dice', async () => {
   google(() => 503);
   expect(await run()).toMatch(/saturado/);
-  expect(asked).toHaveLength(9); // tres modelos, tres intentos cada uno
+  expect(asked).toHaveLength(4); // dos veces el principal y una cada reserva
 });
 it('si se acaba el límite gratis de un modelo, prueba los demás una vez', async () => {
   google(() => 429);
   expect(await run()).toMatch(/límite gratis.*3-flash: 429, 2.5-flash: 429/);
   expect(asked).toHaveLength(3);
+});
+const limited = (body: unknown) => vi.stubGlobal('fetch', async (url: string) => (url.includes(':generate') ? new Response(JSON.stringify(body), { status: 429 }) : new Response(JSON.stringify(list))));
+it('distingue el límite del día del de cada minuto', async () => {
+  limited({ error: { details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }, { retryDelay: '30s' }] } });
+  expect(await run()).toMatch(/de hoy. Se renueva a las \d/);
+  limited({ error: { details: [{ violations: [{ quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier' }] }, { retryDelay: '30.4s' }] } });
+  expect(await run()).toMatch(/Espera 31 segundos/);
+});
+it('si un modelo está sin límite pero otro solo saturado, dice que pruebes pronto', async () => {
+  google((m) => (m === 'gemini-3-flash' ? 429 : 503));
+  expect(await run()).toMatch(/saturado/);
+});
+it('el límite diario se renueva a medianoche de California', () => {
+  const want = new Date('2026-12-24T08:00:00Z').toLocaleTimeString('es-ES', { hour: 'numeric', minute: '2-digit' });
+  expect(resetTime(new Date('2026-12-23T12:30:00Z'))).toBe(want);
+  expect(resetTime(new Date('2026-12-23T08:05:00Z'))).toBe(want);
 });
 it('no insiste si la clave está mal', async () => {
   google(() => 403);
@@ -85,7 +101,7 @@ it('pide pensar poco, pero solo a los modelos que lo admiten', async () => {
 it('no tira la respuesta del primero aunque tarde más de un minuto', async () => {
   slow({ 'gemini-3-flash': 80_000 });
   expect(await run()).toBe(7);
-  expect(asked).toEqual(['gemini-3-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-lite']);
+  expect(asked).toEqual(['gemini-3-flash', 'gemini-2.5-flash']);
 });
 it('avisa si ha corregido el modelo sencillo', async () => {
   slow({ 'gemini-2.5-flash-lite': 1000 });
