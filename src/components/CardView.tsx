@@ -5,7 +5,7 @@ import { correct, toPart, type Correction, type Part } from '../lib/ai';
 import { uid } from '../lib/dates';
 import { decode, toJpeg } from '../lib/ink';
 import { applyGrade } from '../lib/plan';
-import { GRADES, KIND_LABEL, type Card, type Grade } from '../types';
+import { GRADES, KIND_LABEL, type Attempt, type Card, type Grade } from '../types';
 import { Pad, useDraft } from './Pad';
 import { Icon, Md, Seg } from './ui';
 
@@ -18,7 +18,7 @@ const SOURCE: Partial<Record<Card['source'], string>> = {
 };
 
 export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) => void }) {
-  const { settings, reviews, subjects, now, saveAttempt, saveCard, saveSheet, loadInk, showToast } = useStore();
+  const { settings, reviews, subjects, now, attempts, saveAttempt, saveCard, saveSheet, loadInk, showToast } = useStore();
   const sheet = useDraft(card.id);
   const [pad, setPad] = useState(false);
   const draftKey = 'estudio:texto:' + card.id;
@@ -33,6 +33,7 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
   const [secs, setSecs] = useState(0);
   const [err, setErr] = useState('');
   const [res, setRes] = useState<Correction | null>(null);
+  const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [score, setScore] = useState(0);
   const area = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -44,6 +45,14 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
     const t = setInterval(() => setSecs(Math.round((Date.now() - from) / 1000)), 1000);
     return () => clearInterval(t);
   }, [busy]);
+  // Si saliste sin poner la nota, la corrección de las últimas 12 horas vuelve a salir.
+  const seen = useRef(new Set<string>());
+  const pending = onGrade && attempts.find((a) => a.card === card.id && a.open && Date.now() - Date.parse(a.at) < 12 * 3600_000);
+  useEffect(() => {
+    if (!pending || busy || seen.current.has(pending.id)) return;
+    seen.current.add(pending.id);
+    setMode(pending.mode); setAttempt(pending); setRes({ ...pending, score: pending.proposed }); setScore(pending.score);
+  }, [pending, busy]);
   const urls = useRef<string[]>([]);
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
 
@@ -67,16 +76,22 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
   };
   const run = async () => {
     setBusy(true); setErr('');
+    const how = mode === 'head' ? 'write' : mode;
     try {
       const parts: Part[] = mode === 'write' ? [{ text }] : mode === 'photo' ? photos.map((p) => p.part)
         : (await loadInk(sheet!)).map(decode).filter((p) => p.length).map((p) => ({ inline_data: { mime_type: 'image/jpeg', data: toJpeg(p, sheet!.paper, 1400, 0.85).split(',')[1] } }));
       const r = await correct(settings.geminiKey!, settings.geminiModel ?? '', card, parts);
-      setRes(r); setScore(r.score);
+      const a: Attempt = { id: uid(), card: card.id, at: new Date().toISOString(), mode: how, open: true, ...(how === 'write' ? { text } : {}), ...(how === 'sheet' && sheet ? { sheet: sheet.id } : {}), score: r.score, proposed: r.score, good: r.good, missing: r.missing, english: r.english, comment: r.comment };
+      // Se guarda nada más llegar, aunque ya hayas salido de la ficha.
+      seen.current.add(a.id);
+      void saveAttempt(a);
+      setMode(how); setAttempt(a); setRes(r); setScore(r.score);
     } catch (e) { setErr((e as Error).message); }
     setBusy(false);
   };
+  const close = (score: number) => { if (attempt) void saveAttempt({ ...attempt, open: undefined, score }); setAttempt(null); };
   const finish = (g: Grade) => {
-    if (res) void saveAttempt({ id: uid(), card: card.id, at: new Date().toISOString(), mode: mode === 'head' ? 'write' : mode, ...(mode === 'write' ? { text } : {}), ...(mode === 'sheet' && sheet ? { sheet: sheet.id } : {}), score, proposed: res.score, good: res.good, missing: res.missing, english: res.english, comment: res.comment });
+    close(score);
     if (res || mode === 'write') setText('');
     // La hoja queda en tu historial con la nota de hoy.
     if (sheet) saveSheet({ ...sheet, done: true, grade: g, ...(res && mode === 'sheet' ? { score } : {}) });
@@ -100,7 +115,7 @@ export function CardView({ card, onGrade }: { card: Card; onGrade?: (g: Grade) =
           {card.hints.slice(0, hints).map((h, i) => <div className="hint" key={i}><b>{i + 1}</b><Md>{h}</Md></div>)}
         </section>}
 
-        {onGrade && <Seg<Mode> label="Cómo respondes" value={mode} onChange={(m) => { setMode(m); setRes(null); setErr(''); if (m === 'sheet') setPad(true); }} options={[['head', 'Cabeza', 'head'], ['write', 'Teclado', 'kbd'], ['sheet', 'Hoja', 'pen'], ['photo', 'Foto', 'cam']]} />}
+        {onGrade && <Seg<Mode> label="Cómo respondes" value={mode} onChange={(m) => { if (res) close(res.score); setMode(m); setRes(null); setErr(''); if (m === 'sheet') setPad(true); }} options={[['head', 'Cabeza', 'head'], ['write', 'Teclado', 'kbd'], ['sheet', 'Hoja', 'pen'], ['photo', 'Foto', 'cam']]} />}
 
         {mode === 'write' && <div className="stack tight">
           <label className="small strong muted" htmlFor="ans">Tu respuesta</label>

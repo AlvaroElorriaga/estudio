@@ -32,7 +32,7 @@ export function CardPage() {
       {(r || at.length > 0 || mine.length > 0) && <section className="card stack"><h2>Tu historial</h2>
         {r && <span className="small muted">{r.n} {r.n === 1 ? 'repaso' : 'repasos'}. El próximo, el {r.due.split('-').reverse().join('/')}.</span>}
         {mine.length > 0 && <div className="thumbs">{mine.map((x) => <Thumb key={x.id} s={x} />)}</div>}
-        {at.map((a) => <details key={a.id}><summary><b>{String(a.score).replace('.', ',')}</b> · {a.at.slice(0, 10).split('-').reverse().join('/')} · {a.mode === 'photo' ? 'foto' : a.mode === 'sheet' ? 'hoja' : 'escrito'}</summary>{a.missing.map((m, i) => <Md key={i}>{'- ' + m}</Md>)}{a.text && <p className="small muted pre">{a.text}</p>}</details>)}
+        {at.map((a) => <details key={a.id}><summary><b>{String(a.score).replace('.', ',')}</b> · {a.at.slice(0, 10).split('-').reverse().join('/')} · {a.mode === 'photo' ? 'foto' : a.mode === 'sheet' ? 'hoja' : 'escrito'}</summary>{a.missing.length > 0 && <b className="small">Te falta o está mal</b>}{a.missing.map((m, i) => <Md key={'m' + i}>{'- ' + m}</Md>)}{a.good.length > 0 && <b className="small">Está bien</b>}{a.good.map((m, i) => <Md key={'g' + i}>{'- ' + m}</Md>)}{a.english.length > 0 && <b className="small">Tu inglés</b>}{a.english.map((m, i) => <div key={'e' + i} className="small">{m}</div>)}{a.comment && <Md className="muted">{a.comment}</Md>}{a.text && <p className="small muted pre">{a.text}</p>}</details>)}
       </section>}
       {del && <Sheet title="¿Borrar esta ficha?" onClose={() => setDel(false)}><p className="muted">Se borran también sus repasos. No se puede deshacer.</p><button className="btn danger" onClick={() => { void deleteCards([c.id]); nav(-1); }}>Borrar</button></Sheet>}
     </div>

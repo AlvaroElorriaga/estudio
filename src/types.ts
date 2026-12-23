@@ -98,6 +98,7 @@ export interface Attempt {
   card: string;
   at: string; // ISO
   mode: 'write' | 'photo' | 'sheet';
+  open?: boolean; // corregido, pero aún sin poner la nota final
   text?: string;
   sheet?: string;
   score: number; // 0 a 10
