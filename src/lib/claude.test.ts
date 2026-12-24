@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { newCode, parseReply, pdf, wrap } from './claude';
+import { chatLink, newCode, parseReply, pdf, question, wrap } from './claude';
+import type { Card } from '../types';
 
 const one = (code: string, extra = '') => `@@@ ${code}
 NOTA: 6,5
@@ -54,4 +55,18 @@ it('el índice del PDF apunta a cada objeto', () => {
   const x = Number(s.match(/startxref\n(\d+)/)![1]);
   expect(s.slice(x, x + 4)).toBe('xref');
   [...s.matchAll(/^(\d{10}) 00000 n /gm)].forEach((m, i) => expect(s.slice(Number(m[1])).startsWith(`${i + 1} 0 obj`)).toBe(true));
+});
+
+describe('preguntar dudas a Claude', () => {
+  const c = { id: 'a', subject: 's', topic: 't', kind: 'def', title: 'Norma', front: 'Define $\\|x\\|$ & más', back: 'Es 100% así', keys: [], hints: [], minutes: 1, weight: 1, order: 1, source: 'me' } as Card;
+  it('lleva la ficha y solo los apartados que tienen algo', () => {
+    const m = question(c, 'Medida', { doubt: 'el paso 2', answer: ' ', missing: ['falta x'] });
+    expect(m).toContain('de Medida'); expect(m).toContain(c.front); expect(m).toContain(c.back);
+    expect(m).toContain('LO QUE NO ENTIENDO\nel paso 2'); expect(m).toContain('- falta x'); expect(m).not.toContain('MI RESPUESTA');
+  });
+  it('el enlace conserva el mensaje y se queda sin él si es larguísimo', () => {
+    const m = question(c, '');
+    expect(new URL(chatLink(m)).searchParams.get('q')).toBe(m);
+    expect(chatLink('á'.repeat(5000))).toBe('https://claude.ai/new');
+  });
 });

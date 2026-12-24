@@ -8,7 +8,7 @@ import { uid } from '../lib/dates';
 import { decode, toJpeg } from '../lib/ink';
 import { applyGrade } from '../lib/plan';
 import { GRADES, KIND_LABEL, type Attempt, type Card, type Grade } from '../types';
-import { ClaudeSheet } from './Claude';
+import { AskSheet, ClaudeSheet } from './Claude';
 import { Pad, useDraft } from './Pad';
 import { Icon, Md, Seg } from './ui';
 
@@ -38,6 +38,7 @@ export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g:
   const [res, setRes] = useState<Correction | null>(null);
   const waiting = useOutbox().find((p) => p.card === card.id);
   const [send, setSend] = useState(false);
+  const [ask, setAsk] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [score, setScore] = useState(0);
@@ -204,6 +205,8 @@ export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g:
           </section>}
           {card.es && (es ? <section className="card"><h2>En español</h2><Md>{card.es}</Md></section> : <button className="btn" onClick={() => setEs(true)}>Ver en español</button>)}
         </>}
+        {(open || res) && <button className="btn" onClick={() => setAsk(true)}><Icon name="chat" size={18} />No lo entiendo: preguntar a Claude</button>}
+        {ask && <AskSheet card={card} answer={mode === 'write' ? text : undefined} missing={res?.missing} onClose={() => setAsk(false)} />}
         {onGrade && (open || res) && <div className="grades">{GRADES.map((l, i) => <button key={l} className={suggested === i ? 'on' : ''} onClick={() => finish(i as Grade)}><b>{l}</b><span>{inDays(i as Grade)}</span></button>)}</div>}
       </div>
     </div>

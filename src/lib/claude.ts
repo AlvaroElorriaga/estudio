@@ -61,6 +61,18 @@ la solución completa y correcta, paso a paso, en inglés
 
 Dentro del bloque: fórmulas LaTeX entre signos $ (o $$ si van aparte), negrita con **, listas con «- », sin títulos con # y sin comillas de código. «@@@ FIN» va una sola vez, al final de todo. Si una lista está vacía, deja solo su título.`;
 
+/* ---------- Preguntar dudas ---------- */
+
+/** El mensaje que abre un chat para entender una ficha. */
+export function question(c: Card, subject: string, x: { doubt?: string; answer?: string; missing?: string[] } = {}): string {
+  const part = (t: string, s?: string) => (s?.trim() ? `\n\n${t}\n${s.trim()}` : '');
+  return `Soy estudiante de matemáticas y no entiendo esta pregunta${subject ? ` de ${subject}` : ''}, ni siquiera viendo la solución. Explícamela en español, con detalle y paso a paso: primero la idea, luego por qué se da cada paso y qué resultado se usa, y un ejemplo sencillo si ayuda. Deja los términos importantes también en inglés, porque el examen es en inglés. Si la solución tiene algún error, avísame. Después te iré haciendo preguntas.`
+    + part('LO QUE NO ENTIENDO', x.doubt) + part('PREGUNTA', `${[KIND_LABEL[c.kind], c.ref, c.title].filter(Boolean).join(' · ')}\n${c.front}`)
+    + part('SOLUCIÓN DE MI FICHA', c.back) + part('MI RESPUESTA', x.answer) + part('FALLOS QUE ME HAN MARCADO', x.missing?.map((m) => '- ' + m).join('\n'));
+}
+/** Abre un chat nuevo con el mensaje escrito. Si es demasiado largo para un enlace, el chat se abre vacío y se pega. */
+export const chatLink = (msg: string) => { const q = encodeURIComponent(msg); return 'https://claude.ai/new' + (q.length <= 7000 ? '?q=' + q : ''); };
+
 /* ---------- Leer lo que devuelve ---------- */
 
 export interface Reply { code: string; score: number; missing: string[]; good: string[]; english: string[]; comment: string; solution: string }

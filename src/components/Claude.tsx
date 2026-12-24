@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../store/Store';
-import { makePdf, MESSAGE, parseReply, type Pending } from '../lib/claude';
+import { chatLink, makePdf, MESSAGE, parseReply, question, type Pending } from '../lib/claude';
 import { uid } from '../lib/dates';
 import { pendings, remove, save, useOutbox } from '../lib/outbox';
-import type { Attempt } from '../types';
+import type { Attempt, Card } from '../types';
 import { Icon, Sheet } from './ui';
 
 /** Lee el bloque de Claude y deja cada corrección en su ficha, a falta de la nota final. */
@@ -59,6 +59,23 @@ export function PasteReply({ onDone, primary }: { onDone?: () => void; primary?:
     {box && <><label className="field">Pega aquí el bloque de Claude<textarea id="cl-t" className="input" rows={5} value={text} onChange={(e) => setText(e.target.value)} /></label><button className="btn" disabled={!text.trim()} onClick={() => void use(text)}>Guardar corrección</button></>}
     {err && <div className="note bad" role="alert">{err}</div>}
   </>;
+}
+
+/** Abre un chat de Claude con la ficha ya explicada, para preguntarle dudas. */
+export function AskSheet({ card, answer, missing, onClose }: { card: Card; answer?: string; missing?: string[]; onClose: () => void }) {
+  const { subjects, showToast } = useStore();
+  const [doubt, setDoubt] = useState('');
+  const msg = question(card, subjects.find((s) => s.id === card.subject)?.name ?? '', { doubt, answer, missing });
+  const copy = () => { try { navigator.clipboard.writeText(msg).then(() => showToast('Mensaje copiado'), () => showToast('No se pudo copiar el mensaje')); } catch { showToast('No se pudo copiar el mensaje'); } };
+  return (
+    <Sheet title="Preguntar a Claude" onClose={onClose}>
+      <label className="field">¿Qué no entiendes? (opcional)<textarea id="ask-t" className="input" rows={3} value={doubt} onChange={(e) => setDoubt(e.target.value)} /></label>
+      <span className="small muted">Claude recibe {new Intl.ListFormat('es').format(['la pregunta', 'la solución', ...(answer?.trim() ? ['tu respuesta'] : []), ...(missing?.length ? ['tus fallos'] : [])])}.</span>
+      <a className="btn primary" href={chatLink(msg)} target="_blank" rel="noopener noreferrer" onClick={copy}><Icon name="chat" size={18} />Abrir chat con Claude</a>
+      <span className="small muted">Si el chat se abre vacío, pega el mensaje: ya está copiado.</span>
+      <button className="link" onClick={copy}>Copiar solo el mensaje</button>
+    </Sheet>
+  );
 }
 
 /** Los tres pasos: copiar el mensaje, compartir el PDF y pegar lo que devuelve. */
