@@ -11,7 +11,7 @@ import { buildPlan, minutesOn, type Plan } from './plan';
 /** A partir de esta hora no se pone estudio. */
 export const LATEST = 23 * 60 + 30;
 
-export type OrderType = 'pause' | 'skip_day' | 'minutes' | 'extra' | 'start' | 'start_always' | 'appointment' | 'task' | 'move' | 'remove' | 'easy';
+export type OrderType = 'pause' | 'skip_day' | 'minutes' | 'extra' | 'start' | 'start_always' | 'appointment' | 'task' | 'move' | 'carry' | 'remove' | 'easy';
 export interface Order { type: OrderType; date?: string; time?: string; minutes?: number; title?: string; id?: string }
 
 export interface World {
@@ -60,6 +60,14 @@ const list = (l: string[]) => (l.length > 3 ? `${l.slice(0, 3).join(', ')} y ${l
 const onDay = (w: World, d: string) => (d === w.now ? 'hoy' : d === addDays(w.now, 1) ? 'mañana' : `el ${dayLabel(d).toLowerCase()}`);
 const Cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
+/** «Pásame lo que no he terminado hoy a mañana»: se entiende aquí, sin gastar Gemini ni depender de él. Ante cualquier matiz, no. */
+export function wantsCarry(text: string): boolean {
+  const t = text.toLowerCase().normalize('NFC');
+  return t.length <= 120 && /(^|[^a-zñáéíóú])(p[aá]s|mu[eé]v|mov|d[eé]j|traslad|cambi)/.test(t) && /(a|para) mañana(?![a-zñ])/.test(t)
+    && /no (he|haya|hay|me ha|me haya)\b.*(termin|acab|hech|complet|dado tiempo)|sin (hacer|terminar|acabar)|pendiente|lo que (me )?(falt|qued)|(lo|todo) de hoy|todo/.test(t)
+    && !/\d|menos|excepto|salvo|solo|sólo|ayer|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|pasado mañana|no (me )?(lo )?(pas|muev|cambi)/.test(t);
+}
+
 /** Errores que se le enseñan tal cual al usuario. */
 export class Doubt extends Error {}
 
@@ -76,6 +84,12 @@ export function propose(w0: World, orders: Order[], stamp: string): Proposal {
   // Hoy trabajamos siempre sobre un plan fijado.
   const fix = () => { if (!frozen(w)) patchDay(w.now, { plan: planOf(w).byDay[w.now] ?? [] }); };
   const pending = () => { fix(); return sessionsOf(w, w.now, planOf(w)).filter((s) => !isDone(w, s)); };
+  /** Lo que falta de una lista de fichas: las ya hechas hoy no se vuelven a poner. */
+  const left = (x: { cards?: string[]; minutes: number }) => {
+    const all = x.cards ?? [], cards = all.filter((c) => w.reviews[c]?.last !== w.now);
+    return { cards, minutes: all.length ? Math.max(1, Math.round((x.minutes * cards.length) / all.length)) : x.minutes };
+  };
+  const examOf = (cards: string[] | undefined, subject?: string) => w.subjects.find((x) => x.id === (subject ?? w.cards.find((c) => c.id === cards?.[0])?.subject))?.exam;
   const skip = (ids: string[]) => patchDay(w.now, { skipped: [...new Set([...(w.days[w.now]?.skipped ?? []), ...ids])] });
 
   const dateOf = (o: Order, def?: string) => {
@@ -173,6 +187,31 @@ export function propose(w0: World, orders: Order[], stamp: string): Proposal {
       if (d === w.now) fix();
       putTask({ id: newId(), date: d, title, kind: 'task', minutes: m, ...(o.time ? { time: timeOf(o) } : {}) });
       lines.push(`Apunto ${q(title)} ${onDay(w, d)}${o.time ? ` a las ${o.time}` : ''} (${fmtMin(m)}).`);
+    } else if (o.type === 'carry') {
+      const d = dateOf(o, addDays(w.now, 1));
+      if (d === w.now) throw new Doubt('¿A qué día paso lo que te queda de hoy?');
+      day = d;
+      const moved: string[] = [], stay: string[] = [];
+      const late = (ex?: string) => !!ex && d >= ex;
+      const mine = w.tasks.filter((t) => t.date === w.now && !t.done && (t.kind === 'study' || t.kind === 'task' || t.kind === 'mock'));
+      for (const s of pending()) {
+        if (late(examOf(s.cards))) { stay.push(s.title); continue; }
+        skip([s.id]);
+        putTask({ id: newId(), date: d, title: s.title, kind: 'study', note: s.sub, ...left(s) });
+        moved.push(s.title);
+      }
+      for (const t of mine) {
+        const part = t.kind === 'study' && t.cards?.length ? left(t) : undefined;
+        if (part && !part.cards.length) continue; // ya está hecha, aunque no esté marcada
+        if (late(examOf(t.cards, t.subject))) { stay.push(t.title); continue; }
+        putTask({ ...t, date: d, ...part });
+        moved.push(t.title);
+      }
+      if (stay.length) warnings.push(`No muevo ${list(stay.map(q))}: para entonces ya habrá pasado el examen.`);
+      if (!moved.length) { if (!stay.length) lines.push('Hoy ya no te queda nada pendiente.'); else lines.push('No he podido mover nada.'); continue; }
+      lines.push(`Paso ${d === addDays(w.now, 1) ? 'a mañana' : `al ${longDay(d).toLowerCase()}`} lo que te queda de hoy: ${list(moved.map(q))}.`);
+      const total = slotsOf(w, d, planOf(w)).filter((x) => !x.done && x.t?.kind !== 'busy').reduce((a, x) => a + x.minutes, 0), usual = minutesOn(w.settings, d);
+      if (total > usual + 5) warnings.push(`${Cap(onDay(w, d))} se te juntan ${fmtMin(total)}, y tenías previstos ${fmtMin(usual)}.`);
     } else if (o.type === 'move' || o.type === 'remove') {
       const plan = planOf(w), t = w.tasks.find((x) => x.id === o.id);
       if (t?.kind === 'exam') throw new Doubt('El examen no lo toco. Si ha cambiado de fecha, cámbialo tú desde el calendario.');
@@ -190,13 +229,13 @@ export function propose(w0: World, orders: Order[], stamp: string): Proposal {
         const d = dateOf(o, t?.date ?? src);
         day = d;
         const time = o.time ? timeOf(o) : undefined;
-        const ex = w.subjects.find((x) => x.id === (t?.subject ?? w.cards.find((c) => c.id === (t?.cards ?? s?.cards)?.[0])?.subject))?.exam;
+        const ex = examOf(t?.cards ?? s?.cards, t?.subject);
         if (ex && d >= ex) throw new Doubt('Ese día ya no sirve: el examen es ese día o antes.');
         if (t) putTask({ ...t, date: d, time: time ?? t.time });
         else {
           if (w.now === src || w.now === d) fix();
           if (src === w.now) skip([s!.id]);
-          putTask({ id: newId(), date: d, title, kind: 'study', minutes: s!.minutes, note: s!.sub, cards: s!.cards, ...(time ? { time } : {}) });
+          putTask({ id: newId(), date: d, title, kind: 'study', note: s!.sub, ...(src === w.now && !isDone(w, s!) ? left(s!) : { minutes: s!.minutes, cards: s!.cards }), ...(time ? { time } : {}) });
         }
         lines.push(`Paso ${q(title)} ${d === w.now ? 'a hoy' : d === addDays(w.now, 1) ? 'a mañana' : `al ${longDay(d).toLowerCase()}`}${time ? ` a las ${time}` : ''}.`);
       }

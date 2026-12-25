@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card, Kind, Subject, Task } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 import { layout, toMin } from './agenda';
-import { brief, LATEST, planOf, propose, sessionsOf, slotsOf, type Order, type Patch, type World } from './secretary';
+import { brief, LATEST, planOf, propose, sessionsOf, slotsOf, wantsCarry, type Order, type Patch, type World } from './secretary';
 
 const kinds: Kind[] = ['def', 'proof', 'exercise'];
 const cards: Card[] = Array.from({ length: 200 }, (_, i) => ({
@@ -81,6 +81,34 @@ describe('secretaria', () => {
     const w = base(), s = open(w)[0].s!, r = run(w, { type: 'move', id: s.id, date: '2026-12-26' });
     for (const d of ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25']) expect(ids(r.w, d).filter((c) => s.cards.includes(c))).toEqual([]);
     expect(r.w.tasks.find((t) => t.date === '2026-12-26')?.cards).toEqual(s.cards);
+  });
+  it('pasa a mañana todo lo pendiente de hoy, sin lo ya hecho', () => {
+    const own: Task[] = [
+      { id: 'mia', date: '2026-12-22', title: 'Imprimir', kind: 'task', minutes: 10 }, { id: 'ya', date: '2026-12-22', title: 'Hecha', kind: 'task', minutes: 10, done: true },
+      { id: 'cena', date: '2026-12-22', time: '21:00', title: 'Cena', kind: 'busy', minutes: 60 },
+    ];
+    const w0 = base({ tasks: [mock, exam, ...own] }), many = open(w0).find((x) => x.s!.cards.length > 1)!.s!, did = many.cards[0];
+    const w = { ...w0, reviews: { [did]: { id: did, n: 1, interval: 3, due: '2026-12-25', last: w0.now, lastGrade: 2 as const, log: [] } } };
+    const left = open(w).flatMap((x) => x.s!.cards).filter((c) => c !== did), r = run(w, { type: 'carry' });
+    expect(open(r.w)).toEqual([]);
+    const next = r.w.tasks.filter((t) => t.date === '2026-12-23');
+    expect(next.flatMap((t) => t.cards ?? []).sort()).toEqual(left.sort());
+    expect(next.find((t) => t.id === 'mia')).toBeTruthy();
+    expect(r.w.tasks.filter((t) => t.date === w.now).map((t) => t.id).sort()).toEqual(['cena', 'ya']);
+    expect(ids(r.w, '2026-12-23').filter((c) => left.includes(c))).toEqual([]);
+    expect(r.p.day).toBe('2026-12-23');
+    const back = apply(r.w, r.p.undo);
+    expect(open(back).map((x) => x.key)).toEqual(open(w).map((x) => x.key));
+    expect(run(r.w, { type: 'carry' }).p.changes).toBe(false);
+  });
+  it('no pasa nada al día del examen ni deja lo pendiente en hoy', () => {
+    const r = run(base({ now: '2027-01-13' }), { type: 'carry' });
+    expect(r.w.tasks.filter((t) => t.date === '2027-01-14').map((t) => t.id)).toEqual(['ex']);
+    expect(() => run(base(), { type: 'carry', date: '2026-12-22' })).toThrow('qué día');
+  });
+  it('entiende «pásalo a mañana» sin Gemini, y con matices no se lanza', () => {
+    for (const t of ['pásame lo que no he terminado el día de hoy a mañana', 'Pasa lo que no he terminado hoy a mañana', 'mueve lo pendiente a mañana', 'deja lo de hoy para mañana', 'Pasa todo a mañana', 'me pasas lo que me queda a mañana?']) expect(wantsCarry(t), t).toBe(true);
+    for (const t of ['pasa lo de mañana a hoy', 'pasa todo a mañana menos el simulacro', 'pasa todo a pasado mañana', 'no me pases todo a mañana', 'mañana no puedo', 'pasa el simulacro a mañana', 'pasa todo a mañana a las 18:00', 'pasa lo pendiente del lunes a mañana']) expect(wantsCarry(t), t).toBe(false);
   });
   it('mueve el simulacro si se lo pides, pero nunca el examen', () => {
     expect(run(base(), { type: 'move', id: 'sim', date: '2026-12-30' }).w.tasks.find((t) => t.id === 'sim')).toMatchObject({ date: '2026-12-30', time: '16:30' });

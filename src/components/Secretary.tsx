@@ -4,7 +4,7 @@ import { useStore } from '../store/Store';
 import { talk } from '../lib/ai';
 import { dayLabel, uid } from '../lib/dates';
 import { quickPick } from '../lib/plan';
-import { brief, Doubt, propose, type Order, type Proposal } from '../lib/secretary';
+import { brief, Doubt, propose, wantsCarry, type Order, type Proposal } from '../lib/secretary';
 import { start } from '../lib/session';
 import { Icon, Sheet } from './ui';
 
@@ -58,6 +58,7 @@ function Secretary({ onClose }: { onClose: () => void }) {
   const send = async () => {
     const t = text.trim();
     if (!t || busy) return;
+    if (wantsCarry(t)) { setText(''); quick(t, [{ type: 'carry' }]); return; }
     if (!key) { say({ me: true, text: t }); say({ me: false, bad: true, text: 'Para entender lo que escribes necesito tu clave de Gemini, que se pone en Ajustes. Los botones de abajo funcionan sin ella.' }); setText(''); return; }
     setText(''); setAsk(null); setBusy(true);
     say({ me: true, text: t });
@@ -65,7 +66,7 @@ function Secretary({ onClose }: { onClose: () => void }) {
       const { text: calendar, ids } = brief(st.world());
       const hist = saved.filter((m) => !m.bad).slice(-8).map((m) => ({ me: m.me, text: m.prop?.changes ? `${m.text} ${m.prop.lines.join(' ')} [${m.state === 'done' ? 'aplicado' : m.state === 'open' ? 'sin contestar' : 'no aplicado'}]` : m.text }));
       const r = await talk(key, st.settings.geminiModel ?? '', calendar, hist);
-      show(r.orders.map((o) => (o.id ? { ...o, id: ids[o.id] ?? o.id } : o)), r.reply);
+      show(r.orders.map((o) => (o.id ? { ...o, id: ids[o.id.match(/T\d+/i)?.[0].toUpperCase() ?? ''] ?? o.id } : o)), r.reply);
     } catch (e) { say({ me: false, bad: true, text: (e as Error).message }); setText(t); } finally { setBusy(false); }
   };
   const apply = (m: Msg) => {
@@ -108,6 +109,7 @@ function Secretary({ onClose }: { onClose: () => void }) {
           {ask === 'pause' ? <>{[15, 30, 60, 120].map((m) => <button key={m} className="chip" onClick={() => quick(`Vuelvo en ${m < 60 ? m + ' min' : m / 60 + ' h'}`, [{ type: 'pause', minutes: m }])}>{m < 60 ? `${m} min` : `${m / 60} h`}</button>)}<button className="chip" onClick={() => setAsk(null)}>Atrás</button></>
             : ask === 'minutes' ? <>{[15, 30, 45, 60].map((m) => <button key={m} className="chip" onClick={() => quick(`Hoy me quedan ${m} min`, [{ type: 'minutes', minutes: m }])}>{m} min</button>)}<button className="chip" onClick={() => setAsk(null)}>Atrás</button></>
             : <>
+              <button className="chip" onClick={() => quick('Pasa lo que me queda de hoy a mañana', [{ type: 'carry' }])}>Lo de hoy, a mañana</button>
               <button className="chip" onClick={() => setAsk('pause')}>Vuelvo en…</button>
               <button className="chip" onClick={() => quick('Hoy no puedo', [{ type: 'skip_day' }])}>Hoy no puedo</button>
               <button className="chip" onClick={() => setAsk('minutes')}>Tengo menos tiempo</button>
