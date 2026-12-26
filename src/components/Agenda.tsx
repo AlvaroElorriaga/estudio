@@ -30,6 +30,7 @@ export function Agenda({ date }: { date: string }) {
   const rows = useRows(date);
   const [edit, setEdit] = useState<Task | null>(null);
   const [menu, setMenu] = useState<Session | null>(null);
+  const [to, setTo] = useState('');
   const isToday = date === now;
   const cur = isToday ? rows.find((r) => !r.done && (r.s || (r.t?.kind !== 'exam' && r.t?.kind !== 'busy'))) : undefined;
   const open = (r: Row) => {
@@ -55,7 +56,7 @@ export function Agenda({ date }: { date: string }) {
                 <Badge icon={r.icon} done={r.done} />
                 <span className="grow"><b className="ell">{r.title}</b><span className="small muted">{[r.minutes ? fmtMin(r.minutes) : '', r.part, r.sub].filter(Boolean).join(' · ')}</span></span>
               </button>
-              {(r.t || !r.done) && date >= now && <button className="icon-btn flat" aria-label={`Opciones de ${r.title}`} onClick={() => (r.t ? setEdit(r.t) : setMenu(r.s!))}><Icon name="pen" size={18} /></button>}
+              {(r.t || !r.done) && date >= now && <button className="icon-btn flat" aria-label={`Opciones de ${r.title}`} onClick={() => (r.t ? setEdit(r.t) : (setTo(addDays(date, 1)), setMenu(r.s!)))}><Icon name="pen" size={18} /></button>}
             </div>
             {r === cur && (r.s || r.t?.cards || r.t?.kind === 'mock') && <button className="btn primary" onClick={() => open(r)}><Icon name="play" size={18} />{r.part ? 'Seguir' : 'Empezar'}</button>}
           </div>
@@ -67,7 +68,9 @@ export function Agenda({ date }: { date: string }) {
         <div className="stack">
           {!isToday && <button className="btn primary" onClick={() => start(nav, menu.title, menu.cards)}><Icon name="play" size={18} />Hacerla ya</button>}
           <button className="btn" onClick={() => move(menu, addDays(date, 1))}>Pasar al día siguiente</button>
-          <label className="field">Pasar a otro día<input id="mv" className="input" type="date" min={now} onChange={(e) => e.target.value && e.target.value >= now && move(menu, e.target.value)} /></label>
+          {/* El iPad cambia la fecha nada más abrir el calendario: solo se mueve al pulsar el botón. */}
+          <label className="field">O elige otro día<input id="mv" className="input" type="date" min={now} value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <button className="btn" disabled={!to || to < now || to === date} onClick={() => move(menu, to)}>{!to ? 'Elige un día' : to < now ? 'Ese día ya ha pasado' : to === date ? 'Ya está en ese día' : `Pasar al ${dayLabel(to).toLowerCase()}`}</button>
           {isToday && <button className="btn danger" onClick={() => { skipSession(menu.id); setMenu(null); }}>Quitar de hoy</button>}
         </div>
       </Sheet>}
