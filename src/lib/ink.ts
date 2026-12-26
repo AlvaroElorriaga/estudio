@@ -92,13 +92,14 @@ export function drawStroke(g: Ctx, s: Stroke) {
   }
   g.restore();
 }
-/** Pinta la hoja entera en un lienzo de «px» puntos de ancho. */
-export function drawPage(cv: HTMLCanvasElement, strokes: Stroke[], paper: number, px: number) {
-  const w = Math.round(px), h = Math.round((px * H) / W);
+/** Pinta la hoja entera en un lienzo de «px» puntos de ancho. Con «bg», encima de esa imagen y con su forma. */
+export function drawPage(cv: HTMLCanvasElement, strokes: Stroke[], paper: number, px: number, bg?: HTMLCanvasElement) {
+  const w = Math.round(px), h = Math.round(bg ? (px * bg.height) / bg.width : (px * H) / W);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   const g = cv.getContext('2d')!;
   g.setTransform(w / W, 0, 0, w / W, 0, 0);
-  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, (h * W) / w);
+  if (bg) g.drawImage(bg, 0, 0, W, (h * W) / w);
   if (paper) {
     g.strokeStyle = '#d5deea'; g.lineWidth = 2; g.beginPath();
     const step = paper === 1 ? 96 : 64;

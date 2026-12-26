@@ -129,6 +129,24 @@ export interface InkSheet {
 }
 export interface InkPage { id: string; rev: number; ink: string }
 
+export type DocKind = 'sum' | 'map' | 'sch';
+export const DOC_LABEL: Record<DocKind, string> = { sum: 'Resumen', map: 'Mapa mental', sch: 'Esquema' };
+/** Un PDF o una foto tuya. El contenido va aparte, en trozos (DocPart). */
+export interface StudyDoc {
+  id: string;
+  name: string;
+  kind: DocKind;
+  topic?: string; // «asignatura/tema»
+  at: string; // ISO
+  mime: string;
+  size: number;
+  parts: number;
+  /** Páginas escritas a mano y la versión de cada una. La tinta va en InkPage, «documento_página». */
+  marks?: Record<string, number>;
+  uploading?: boolean; // todavía faltan trozos
+}
+export interface DocPart { id: string; data: string }
+
 export interface Settings {
   id: 'main';
   theme: 'dark' | 'light' | 'system';

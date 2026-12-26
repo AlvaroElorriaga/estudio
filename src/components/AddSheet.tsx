@@ -11,6 +11,7 @@ export function AddSheet({ onClose, date }: { onClose: () => void; date?: string
   const opts: [string, string, string, () => void][] = [
     ['cal', 'Tarea, examen o entrega', 'Aparece en tu calendario', () => setTask(true)],
     ['upload', 'Subir apuntes', 'Un PDF o fotos; la IA propone fichas', () => go('/apuntes')],
+    ['page', 'Guardar un documento', 'Resúmenes, mapas mentales y esquemas', () => go('/documentos')],
     ['pen', 'Escribir una ficha', 'La haces tú a mano', () => go('/ficha/nueva')],
     ['cards', 'Asignatura o tema', 'Para estudiar otra cosa', () => go('/temas?nueva=1')],
   ];

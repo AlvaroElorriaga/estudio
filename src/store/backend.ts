@@ -1,7 +1,7 @@
 import { collection, deleteDoc, doc, getDoc, getDocFromCache, getDocs, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 
-export type Coll = 'cards' | 'reviews' | 'subjects' | 'tasks' | 'days' | 'attempts' | 'settings' | 'sheets' | 'ink';
+export type Coll = 'cards' | 'reviews' | 'subjects' | 'tasks' | 'days' | 'attempts' | 'settings' | 'sheets' | 'ink' | 'docs' | 'parts';
 type Doc = { id: string } & Record<string, unknown>;
 
 export interface Backend {

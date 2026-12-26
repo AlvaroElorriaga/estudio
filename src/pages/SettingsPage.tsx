@@ -36,6 +36,7 @@ export function SettingsPage() {
       <section className="card stack"><h2>Fichas y copias</h2>
         <ImportButton />
         <button className="btn" onClick={backup}><Icon name="download" size={18} />Descargar copia de seguridad</button>
+        <span className="small muted">La copia no incluye los archivos de Mis documentos.</span>
         {settings.lastBackup && <span className="small muted">Última copia: {settings.lastBackup.split('-').reverse().join('/')}</span>}
         {subjects.map((s) => <button key={s.id} className="btn" onClick={() => download(`estudio-${s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.json`, JSON.stringify(sharePack(s, cards)), 'application/json')}>Compartir fichas de {s.name}</button>)}
         {subjects.length > 0 && <span className="small muted">Para compartir salen solo las fichas, sin tus notas ni tu calendario. Si vienen de apuntes de un profesor, pídele permiso antes.</span>}

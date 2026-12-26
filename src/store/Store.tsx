@@ -5,7 +5,8 @@ import { firestoreBackend, localBackend, type Backend, type Coll } from './backe
 import { applyGrade, minutesOn, type Plan } from '../lib/plan';
 import { planOf, replan, sessionsOf, type Patch, type World } from '../lib/secretary';
 import { today } from '../lib/dates';
-import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type InkPage, type InkSheet, type Pack, type Review, type Session, type Settings, type Subject, type Task } from '../types';
+import { join, localDel, localGet, localPut } from '../lib/docs';
+import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type InkPage, type InkSheet, type Pack, type Review, type Session, type Settings, type StudyDoc, type Subject, type Task } from '../types';
 
 interface StoreValue {
   ready: boolean; user: User | null; demo: boolean; error: string | null;
@@ -26,13 +27,18 @@ interface StoreValue {
   /** Hojas a mano, de la más nueva a la más antigua. */
   sheets: InkSheet[];
   saveSheet(s: InkSheet): void; saveInk(p: InkPage): void; loadInk(s: InkSheet): Promise<string[]>; deleteSheet(s: InkSheet): void;
+  /** Tus documentos, del más nuevo al más antiguo. */
+  docs: StudyDoc[];
+  addDoc(d: StudyDoc, parts: string[], onProgress: (x: number) => void): Promise<void>; saveDoc(d: StudyDoc): void; loadDoc(d: StudyDoc): Promise<Uint8Array<ArrayBuffer>>; deleteDoc(d: StudyDoc): void;
+  /** Lo escrito encima de un documento: tinta por página («» = página limpia). */
+  loadMarks(d: StudyDoc, pages: string[]): Promise<Record<string, string>>; saveMarks(id: string, pages: Record<string, string>): void;
   importPack(p: Pack): Promise<string>; exportAll(): Promise<Pack>;
   toast: string | null; showToast(t: string): void; logout(): Promise<void>;
 }
 
 const Ctx = createContext<StoreValue | null>(null);
 export const useStore = () => useContext(Ctx)!;
-const COLLS: Coll[] = ['cards', 'reviews', 'subjects', 'tasks', 'days', 'attempts', 'settings', 'sheets'];
+const COLLS: Coll[] = ['cards', 'reviews', 'subjects', 'tasks', 'days', 'attempts', 'settings', 'sheets', 'docs'];
 const byId = <T extends { id: string }>(l: T[]) => Object.fromEntries(l.map((x) => [x.id, x])) as Record<string, T>;
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -78,6 +84,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const days = useMemo(() => byId((data.days ?? []) as Day[]), [data.days]);
   const attempts = useMemo(() => ((data.attempts ?? []) as Attempt[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.attempts]);
   const sheets = useMemo(() => ((data.sheets ?? []) as InkSheet[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.sheets]);
+  const docs = useMemo(() => ((data.docs ?? []) as unknown as StudyDoc[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.docs]);
   const settings: Settings = useMemo(() => ({ ...DEFAULT_SETTINGS, ...((data.settings ?? []).find((x) => x.id === 'main') as Partial<Settings> | undefined) }), [data.settings]);
 
   useEffect(() => {
@@ -146,6 +153,45 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return d.ink as string;
     })),
     deleteSheet: (s) => { void b!.remove('sheets', s.id); s.pages.forEach((_, i) => void b!.remove('ink', `${s.id}_${i}`)); },
+    docs,
+    addDoc: async (d, parts, onProgress) => {
+      if (!demoMode && !navigator.onLine) throw new Error('Necesitas internet para guardar un documento.');
+      const undo = () => { void b!.remove('docs', d.id); parts.forEach((_, i) => void b!.remove('parts', `${d.id}_${i}`)); };
+      try {
+        // Sin conexión, Firestore se queda esperando sin avisar: mejor cortar.
+        const wait = (p: Promise<void>) => Promise.race([p, new Promise<void>((_, no) => setTimeout(() => no(new Error('lento')), 60000))]);
+        // Primero la ficha del documento: si se corta a medias, se ve y se puede borrar.
+        await wait(b!.put('docs', { ...d, uploading: true } as never));
+        for (let i = 0; i < parts.length; i++) { await wait(b!.put('parts', { id: `${d.id}_${i}`, data: parts[i] })); onProgress((i + 1) / parts.length); }
+        await wait(b!.put('docs', d as never));
+      } catch { undo(); throw new Error('No se pudo guardar el documento. Comprueba la conexión y prueba otra vez.'); }
+      await localPut(d.id, join(parts));
+    },
+    saveDoc: (d) => { b!.put('docs', d as never).catch(() => showToast('No se pudo guardar el cambio')); },
+    loadDoc: async (d) => {
+      const mine = await localGet(d.id);
+      if (mine) return mine;
+      const ps = await Promise.all(Array.from({ length: d.parts }, (_, i) => b!.get('parts', `${d.id}_${i}`))).catch(() => { throw new Error('Este documento no está en este dispositivo todavía. Conéctate a internet para verlo.'); });
+      if (ps.some((p) => !p)) throw new Error('Falta una parte de este documento.');
+      const all = join(ps.map((p) => p!.data as string));
+      void localPut(d.id, all);
+      return all;
+    },
+    deleteDoc: (d) => { void b!.remove('docs', d.id); for (let i = 0; i < d.parts; i++) void b!.remove('parts', `${d.id}_${i}`); for (const i of Object.keys(d.marks ?? {})) void b!.remove('ink', `${d.id}_${i}`); void localDel(d.id); },
+    loadMarks: async (d, pages) => Object.fromEntries(await Promise.all(pages.map(async (i) => {
+      const x = await b!.get('ink', `${d.id}_${i}`, d.marks![i]).catch(() => { throw new Error('Lo que has escrito encima no está en este dispositivo todavía. Conéctate a internet para verlo.'); });
+      if (!x) throw new Error('No se encuentra lo escrito en una página.');
+      return [i, x.ink as string];
+    }))),
+    saveMarks: (id, pages) => {
+      const d = docs.find((x) => x.id === id);
+      if (!d) return;
+      const rev = Date.now(), marks = { ...d.marks }, bad = () => showToast('No se pudo guardar lo escrito');
+      for (const [i, ink] of Object.entries(pages)) {
+        if (ink) { marks[i] = rev; b!.put('ink', { id: `${id}_${i}`, rev, ink }).catch(bad); } else { delete marks[i]; void b!.remove('ink', `${id}_${i}`); }
+      }
+      b!.put('docs', { ...d, marks } as never).catch(bad);
+    },
     addSeconds: (n) => putDay((d) => ({ ...d, seconds: Math.round((d.seconds ?? 0) + n) })),
     skipSession: (id) => putDay((d) => ({ ...d, skipped: [...(d.skipped ?? []), id] })),
     replanToday: () => {

@@ -21,7 +21,7 @@ export function CardRow({ id }: { id: string }) {
 }
 
 export function Topics() {
-  const { subjects, cards, reviews, settings } = useStore();
+  const { subjects, cards, reviews, settings, docs } = useStore();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState('');
@@ -36,6 +36,7 @@ export function Topics() {
       <header className="head"><h1>Temas</h1><button className="icon-btn" aria-label="Nueva asignatura" onClick={() => setEdit(blank(subjects.length))}><Icon name="plus" /></button></header>
       <input id="q" className="input" type="search" placeholder="Buscar: Fubini, 5.16, Hölder…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar fichas" />
       <div className="chips">{CHIPS.filter((c) => c[2] > 0).map(([k, l, n]) => <button key={k} className={'chip' + (params.get(k) ? ' on' : '')} onClick={() => setParams(params.get(k) ? {} : { [k]: '1' })}>{l} · {n}</button>)}</div>
+      {!list && <Link to="/documentos" className="card row"><Badge icon="page" /><div className="grow"><b>Mis documentos</b><div className="small muted">{docs.length ? `${docs.length} ${docs.length === 1 ? 'guardado' : 'guardados'}` : 'Resúmenes, mapas mentales y esquemas'}</div></div><Icon name="right" size={18} /></Link>}
       {list ? <section className="card list">
         {list.slice(0, 80).map((c) => <CardRow key={c.id} id={c.id} />)}
         {!list.length && <div className="empty">No hay nada con eso.</div>}

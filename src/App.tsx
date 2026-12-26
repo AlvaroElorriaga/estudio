@@ -15,6 +15,8 @@ import { Notes } from './pages/Notes';
 import { Progress } from './pages/Progress';
 import { SheetPage } from './pages/SheetPage';
 import { Sheets } from './pages/Sheets';
+import { Docs } from './pages/Docs';
+import { DocPage } from './pages/DocPage';
 import { ClaudePage } from './pages/ClaudePage';
 import { SettingsPage } from './pages/SettingsPage';
 
@@ -38,6 +40,8 @@ export function App() {
         <Route path="/progreso" element={<Progress />} />
         <Route path="/hojas" element={<Sheets />} />
         <Route path="/hoja/:id" element={<SheetPage />} />
+        <Route path="/documentos" element={<Docs />} />
+        <Route path="/documento/:id" element={<DocPage />} />
         <Route path="/claude" element={<ClaudePage />} />
         <Route path="/ajustes" element={<SettingsPage />} />
         <Route path="*" element={<Today />} />

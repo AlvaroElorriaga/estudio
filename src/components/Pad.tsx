@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useStore } from '../store/Store';
 import { diff, uid } from '../lib/dates';
 import { decode, drawPage, drawStroke, encode, erase, H, INKS, INK_NAMES, MAX_POINTS, PAPERS, points, toJpeg, W, type Stroke } from '../lib/ink';
+import { fit, type PageSource } from '../lib/pages';
 import type { Card, InkSheet } from '../types';
 import { Icon, Md } from './ui';
 
@@ -17,29 +18,37 @@ export function useDraft(card: string): InkSheet | undefined {
   return sheets.find((s) => s.card === card && !s.done && diff(s.day, now) <= 1);
 }
 
-/** Hoja en blanco a pantalla completa. Se guarda sola mientras escribes. */
-export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSheet; onClose: () => void; extra?: ReactNode }) {
+/** Para escribir encima de un documento: sus páginas y lo que ya había escrito. */
+export interface DocPad { name: string; src: PageSource; marks: Stroke[][]; at: number; save(pages: Record<number, Stroke[]>): void }
+
+/** Hoja a pantalla completa: en blanco para una ficha, o encima de un documento. Se guarda sola mientras escribes. */
+export function Pad({ card, sheet, doc, onClose, extra }: { card?: Card; sheet?: InkSheet; doc?: DocPad; onClose: () => void; extra?: ReactNode }) {
   const st = useStore();
   const api = useRef(st); api.current = st;
-  const [pages, setPages] = useState<Stroke[][] | null>(sheet ? null : [[]]);
+  const [pages, setPages] = useState<Stroke[][] | null>(doc ? doc.marks : sheet ? null : [[]]);
   const [err, setErr] = useState('');
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(doc?.at ?? 0);
+  const [zoom, setZoom] = useState(1);
+  const [ratio, setRatio] = useState(doc ? 0 : H / W); // 0: aún no se sabe
+  const bg = useRef<{ k: string; cv: HTMLCanvasElement } | null>(null);
+  const [shown, setShown] = useState('');
   const [tool, setTool] = useState<Tool>('pen');
   const [color, setColor] = useState(0); // cada hoja empieza en negro
   const [size, setSize] = useState(() => pref('grosor', 1));
   const [paper, setPaper] = useState(sheet?.paper ?? pref('papel', 0));
   const [finger, setFinger] = useState(() => !pref('lapiz', 0));
-  const [question, setQuestion] = useState(true);
+  const [question, setQuestion] = useState(!doc);
   const [undo, setUndo] = useState<{ at: number; s: Stroke[] }[]>([]);
   const [redo, setRedo] = useState<{ at: number; s: Stroke[] }[]>([]);
   const base = useRef<HTMLCanvasElement>(null), live = useRef<HTMLCanvasElement>(null), wrap = useRef<HTMLDivElement>(null);
   const [px, setPx] = useState(0);
 
   // Lo último, a mano para los gestos y para guardar, sin esperar a que se repinte la pantalla.
-  const cur = useRef({ pages, at, tool, color, size, paper, finger });
-  cur.current = { pages: cur.current.pages && pages ? cur.current.pages : pages, at, tool, color, size, paper, finger };
+  const cur = useRef({ pages, at, tool, color, size, paper, finger, h: H });
+  cur.current = { pages: cur.current.pages && pages ? cur.current.pages : pages, at, tool, color, size, paper, finger, h: Math.round(W * (ratio || H / W)) };
   const meta = useRef<InkSheet | undefined>(sheet);
   const dirty = useRef(new Set<number>());
+  const docRef = useRef(doc); docRef.current = doc;
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
@@ -54,6 +63,8 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
     clearTimeout(timer.current);
     const { pages: p, paper: pp } = cur.current;
     if (!p || !dirty.current.size) return;
+    if (docRef.current) { docRef.current.save(Object.fromEntries([...dirty.current].map((i) => [i, p[i]]))); dirty.current.clear(); return; }
+    if (!card) return;
     const s = api.current, first = p.findIndex((x) => x.length);
     if (first < 0) { if (meta.current) { s.deleteSheet(meta.current); meta.current = undefined; } dirty.current.clear(); return; }
     const rev = Date.now(), old = meta.current;
@@ -63,7 +74,8 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
     meta.current = { ...old, id, card: card.id, title: card.title, at: old?.at ?? new Date().toISOString(), day: old?.day ?? s.now, pages: revs, paper: pp, thumb: toJpeg(p[first], pp, 200, 0.6) };
     s.saveSheet(meta.current);
     dirty.current.clear();
-  }, [card.id, card.title]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card?.id, card?.title]);
 
   // Se guarda a los 3 segundos de parar, al salir y al cambiar de app.
   const change = useCallback((i: number, s: Stroke[]) => {
@@ -90,28 +102,44 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
     const o = new ResizeObserver(f); o.observe(el);
     return () => o.disconnect();
   }, []);
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  // Un documento tiene páginas de cualquier forma, y se dibujan de fondo.
+  const full = px * zoom, res = px && ratio ? fit(full, ratio) : 0, src = doc?.src;
+  useEffect(() => {
+    if (!src) return;
+    let on = true;
+    src.ratio(at).then((r) => on && setRatio(r), () => on && setErr('No se puede abrir esta página.'));
+    return () => { on = false; };
+  }, [src, at]);
+  useEffect(() => {
+    if (!src || !res) return;
+    let on = true;
+    const k = `${at}/${res}`;
+    src.render(at, res).then((cv) => { if (!on) { cv.width = cv.height = 0; return; } if (bg.current) bg.current.cv.width = bg.current.cv.height = 0; bg.current = { k, cv }; setShown(k); }, () => on && setErr('No se puede abrir esta página.'));
+    return () => { on = false; };
+  }, [src, at, res]);
   // Un trazo nuevo se añade encima; solo se repinta todo si cambia otra cosa. Así no hay retraso con la hoja llena.
   const drawn = useRef<{ s?: Stroke[]; k?: string }>({});
   useEffect(() => {
-    if (!base.current || !pages || !px) return;
-    const s = pages[at] ?? [], k = `${at}/${paper}/${px * dpr}`;
-    if (drawn.current.s !== s || drawn.current.k !== k) drawPage(base.current, s, paper, px * dpr);
+    if (!base.current || !pages || !res) return;
+    const back = bg.current?.k === `${at}/${res}` ? bg.current.cv : undefined;
+    if (src && !back) { base.current.width = base.current.height = 0; drawn.current = {}; return; }
+    const s = pages[at] ?? [], k = `${at}/${paper}/${res}`;
+    if (drawn.current.s !== s || drawn.current.k !== k) drawPage(base.current, s, src ? 0 : paper, res, back);
     drawn.current = { s, k };
-  }, [pages, at, paper, px, dpr]);
-  useEffect(() => { if (live.current && px) { live.current.width = Math.round(px * dpr); live.current.height = Math.round((px * dpr * H) / W); } }, [px, dpr, pages === null]);
+  }, [pages, at, paper, res, src, shown]);
+  useEffect(() => { if (live.current && res) { live.current.width = res; live.current.height = Math.round(res * ratio); } }, [res, ratio, pages === null]);
 
   // Lápiz, dedo y ratón.
-  const ready = pages !== null;
+  const ready = pages !== null && ratio > 0;
   useEffect(() => {
     const cv = live.current, box = wrap.current;
     if (!cv || !box || !ready) return;
     let id: number | null = null, s: Stroke | null = null, before: Stroke[] | null = null, raf = 0, lastPen = 0;
-    const touches = new Map<number, number>();
+    const touches = new Map<number, [number, number]>();
     const g = () => { const c = cv.getContext('2d')!; const k = cv.width / W; c.setTransform(k, 0, 0, k, 0, 0); return c; };
-    const wipe = () => { const c = g(); c.clearRect(0, 0, W, H); return c; };
+    const wipe = () => { const c = g(); c.clearRect(0, 0, W, cur.current.h); return c; };
     const paint = () => { raf = 0; const c = wipe(); if (s) drawStroke(c, s); };
-    const pos = (e: PointerEvent, r: DOMRect) => [Math.round(Math.min(W, Math.max(0, ((e.clientX - r.left) / r.width) * W))), Math.round(Math.min(H, Math.max(0, ((e.clientY - r.top) / r.height) * H)))];
+    const pos = (e: PointerEvent, r: DOMRect) => [Math.round(Math.min(W, Math.max(0, ((e.clientX - r.left) / r.width) * W))), Math.round(Math.min(cur.current.h, Math.max(0, ((e.clientY - r.top) / r.height) * cur.current.h)))];
     const add = (e: PointerEvent, all: boolean) => {
       const r = cv.getBoundingClientRect(), l = all && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
       for (const x of l.length ? l : [e]) {
@@ -129,7 +157,7 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
       cancelAnimationFrame(raf); raf = 0;
       const i = cur.current.at, now = cur.current.pages![i];
       if (s && keep && s.pts.length) {
-        if (points(now) + s.pts.length / 3 > MAX_POINTS) api.current.showToast('Esta página está llena. Añade otra.');
+        if (points(now) + s.pts.length / 3 > MAX_POINTS) api.current.showToast(docRef.current ? 'En esta página ya no cabe más.' : 'Esta página está llena. Añade otra.');
         else { const l = [...now, s]; drawStroke(base.current!.getContext('2d')!, s); drawn.current = { ...drawn.current, s: l }; edit(l); }
       }
       if (before && before !== now) edit(now, before);
@@ -139,7 +167,7 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (e.pointerType === 'pen') { lastPen = Date.now(); if (cur.current.finger) { setFinger(false); setPref('lapiz', 1); } if (id !== null) stop(false); }
       if (e.pointerType === 'touch') {
-        touches.set(e.pointerId, e.clientY);
+        touches.set(e.pointerId, [e.clientX, e.clientY]);
         if (!cur.current.finger) return;
         if (touches.size > 1) { stop(false); return; } // dos dedos: mover la hoja
       }
@@ -154,8 +182,8 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
     };
     const move = (e: PointerEvent) => {
       if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
-        const y = touches.get(e.pointerId)!; touches.set(e.pointerId, e.clientY);
-        if (cur.current.finger && touches.size > 1) { box.scrollTop -= (e.clientY - y) / touches.size; return; }
+        const [x, y] = touches.get(e.pointerId)!; touches.set(e.pointerId, [e.clientX, e.clientY]);
+        if (cur.current.finger && touches.size > 1) { box.scrollTop -= (e.clientY - y) / touches.size; box.scrollLeft -= (e.clientX - x) / touches.size; return; }
       }
       if (e.pointerType === 'pen') lastPen = Date.now();
       if (e.pointerId === id) { e.preventDefault(); add(e, true); }
@@ -184,6 +212,7 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
   };
   const go = (i: number) => {
     if (!pages) return;
+    if (i >= pages.length && doc) return;
     if (i >= pages.length) { const p = [...cur.current.pages!, []]; cur.current.pages = p; setPages(p); if (meta.current) { dirty.current.add(p.length - 1); clearTimeout(timer.current); timer.current = setTimeout(flush, 3000); } }
     setAt(i); wrap.current?.scrollTo(0, 0);
   };
@@ -199,7 +228,7 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
 
   const T = (t: Tool, icon: string, label: string) => <button className={'icon-btn' + (tool === t ? ' on' : '')} aria-label={label} aria-pressed={tool === t} onClick={() => setTool(t)}><Icon name={icon} /></button>;
   return createPortal(
-    <div className="pad" role="dialog" aria-modal="true" aria-label="Hoja">
+    <div className="pad" role="dialog" aria-modal="true" aria-label={doc ? doc.name : 'Hoja'}>
       <div className="pad-bar">
         <button className="btn primary" onClick={close}>Listo</button>
         <div className="tools">
@@ -215,26 +244,28 @@ export function Pad({ card, sheet, onClose, extra }: { card: Card; sheet?: InkSh
         </div>
         {extra}
       </div>
-      <div className="pad-body">
+      <div className={'pad-body' + (doc ? ' over' : '')}>
         <aside className={'pad-q' + (question ? '' : ' shut')}>
-          <button className="between" aria-expanded={question} onClick={() => setQuestion(!question)}><b className="ell">{card.title}</b><span className="link">{question ? 'Ocultar' : 'Ver'}</span></button>
-          {question && <Md>{card.front}</Md>}
+          <button className="between" aria-expanded={question} onClick={() => setQuestion(!question)}><b className="ell">{doc ? doc.name : card!.title}</b><span className="link">{question ? 'Ocultar' : doc ? 'Opciones' : 'Ver'}</span></button>
+          {question && card && <Md>{card.front}</Md>}
           {question && <div className="pad-opts">
-            <button className="chip" onClick={() => { const n = (paper + 1) % 3; setPaper(n); setPref('papel', n); cur.current.paper = n; if (meta.current) { dirty.current.add(at); clearTimeout(timer.current); timer.current = setTimeout(flush, 3000); } }}>Hoja: {PAPERS[paper].toLowerCase()}</button>
+            {!doc && <button className="chip" onClick={() => { const n = (paper + 1) % 3; setPaper(n); setPref('papel', n); cur.current.paper = n; if (meta.current) { dirty.current.add(at); clearTimeout(timer.current); timer.current = setTimeout(flush, 3000); } }}>Hoja: {PAPERS[paper].toLowerCase()}</button>}
             <button className="chip" aria-pressed={!finger} onClick={() => { setFinger(!finger); setPref('lapiz', finger ? 1 : 0); }}>{finger ? 'Escribe el lápiz o el dedo' : 'Escribe solo el lápiz'}</button>
-            <button className="chip" disabled={!pages?.[at]?.length} onClick={() => edit([])}>Borrar página</button>
+            <button className="chip" disabled={!pages?.[at]?.length} onClick={() => edit([])}>{doc ? 'Quitar lo escrito en esta página' : 'Borrar página'}</button>
           </div>}
         </aside>
         <div className="pad-wrap" ref={wrap}>
-          {err ? <div className="note bad">{err}</div> : !pages ? <div className="empty">Abriendo la hoja…</div> :
-            <div className="paper" style={{ width: px, height: (px * H) / W }}><canvas ref={base} /><canvas ref={live} className="live" style={{ touchAction: finger ? 'none' : 'pan-y' }} aria-label={`Página ${at + 1}`} /></div>}
+          {err ? <div className="note bad">{err}</div> : !pages || !ratio ? <div className="empty">Abriendo la hoja…</div> :
+            <div className="paper" style={{ width: full, height: full * ratio }}><canvas ref={base} /><canvas ref={live} className="live" style={{ touchAction: finger ? 'none' : zoom > 1 ? 'pan-x pan-y' : 'pan-y' }} aria-label={`Página ${at + 1}`} /></div>}
         </div>
       </div>
       {pages && <div className="pad-foot">
         <button className="icon-btn" aria-label="Página anterior" disabled={at === 0} onClick={() => go(at - 1)}><Icon name="left" /></button>
         <span className="small strong">Página {at + 1} de {pages.length}</span>
         {at < pages.length - 1 ? <button className="icon-btn" aria-label="Página siguiente" onClick={() => go(at + 1)}><Icon name="right" /></button>
+          : doc ? <button className="icon-btn" aria-label="Página siguiente" disabled><Icon name="right" /></button>
           : <button className="icon-btn" aria-label="Añadir página" disabled={!pages[at].length || pages.length >= 12} onClick={() => go(at + 1)}><Icon name="plus" /></button>}
+        {doc && <><i className="sep" /><button className="icon-btn" aria-label="Más pequeño" disabled={zoom === 1} onClick={() => setZoom(zoom === 2 ? 1.5 : zoom === 3 ? 2 : 1)}>−</button><button className="icon-btn" aria-label="Más grande" disabled={zoom === 3} onClick={() => setZoom(zoom === 1 ? 1.5 : zoom === 1.5 ? 2 : 3)}>+</button></>}
       </div>}
     </div>, document.body);
 }

@@ -82,7 +82,7 @@ export const Bar = ({ v }: { v: number }) => <div className="bar"><i style={{ wi
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string, string?][]; onChange: (v: T) => void; label: string }) {
   return (
     <div className="seg" role="group" aria-label={label}>
-      {options.map(([v, l, i]) => <button key={v} aria-pressed={v === value} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>{i && <Icon name={i} size={17} />}{l}</button>)}
+      {options.map(([v, l, i]) => <button type="button" key={v} aria-pressed={v === value} className={v === value ? 'on' : ''} onClick={() => onChange(v)}>{i && <Icon name={i} size={17} />}{l}</button>)}
     </div>
   );
 }

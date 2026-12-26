@@ -259,7 +259,7 @@ export async function makeCards(key: string, model: string, files: Part[], subje
 }
 
 /** Prepara un archivo: las fotos se reducen; los PDF van tal cual. */
-export async function toPart(f: File): Promise<Part> {
+export async function toPart(f: File, max = 1800): Promise<Part> {
   if (f.type === 'application/pdf') {
     if (f.size > 14 * 1024 * 1024) throw new Error(`«${f.name}» pesa más de 14 MB. Súbelo por partes.`);
     return { inline_data: { mime_type: f.type, data: await b64(f) } };
@@ -270,7 +270,7 @@ export async function toPart(f: File): Promise<Part> {
     const img = new Image();
     img.src = url;
     await img.decode().catch(() => { throw new Error('No se pudo abrir la foto.'); });
-    const k = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas');
     c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
     c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
