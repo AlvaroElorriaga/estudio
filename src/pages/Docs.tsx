@@ -5,9 +5,9 @@ import { Badge, Icon, Seg, Sheet } from '../components/ui';
 import { cleanName, prepare, size } from '../lib/docs';
 import { DOC_LABEL, type DocKind, type StudyDoc } from '../types';
 
-const ICON: Record<DocKind, string> = { sum: 'page', map: 'chart', sch: 'cards' };
+export const ICON: Record<DocKind, string> = { sum: 'page', map: 'chart', sch: 'cards' };
 const KINDS = Object.entries(DOC_LABEL) as [DocKind, string][];
-const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 export const DocRow = ({ d }: { d: StudyDoc }) => (
   <Link to={'/documento/' + d.id} className="item">

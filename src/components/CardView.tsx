@@ -21,7 +21,7 @@ const SOURCE: Partial<Record<Card['source'], string>> = {
   claude: 'Escrita por Claude, sin comprobar por el profesor.', ai: 'Añadida por la IA: no está en tus apuntes.',
 };
 
-export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g: Grade) => void; onLater?: () => void }) {
+export function CardView({ card, onGrade, onLater, onDocs }: { card: Card; onGrade?: (g: Grade) => void; onLater?: () => void; onDocs?: () => void }) {
   const { settings, reviews, subjects, now, attempts, saveAttempt, saveCard, saveSheet, sheets, loadInk, showToast } = useStore();
   const sheet = useDraft(card.id);
   const [pad, setPad] = useState(false);
@@ -162,7 +162,7 @@ export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g:
         {mode === 'sheet' && (sheet
           ? <button className="card sheet-open" onClick={() => setPad(true)}>{sheet.thumb && <img src={sheet.thumb} alt="" />}<span className="grow"><b>Seguir en la hoja</b><span className="small muted">{sheet.pages.length === 1 ? '1 página' : `${sheet.pages.length} páginas`}, guardada</span></span><Icon name="right" /></button>
           : <button className="btn" onClick={() => setPad(true)}><Icon name="page" size={18} />Abrir una hoja en blanco</button>)}
-        {pad && <Pad card={card} sheet={sheet} onClose={() => setPad(false)} />}
+        {pad && <Pad card={card} sheet={sheet} onClose={() => setPad(false)} extra={onDocs && <button className="icon-btn" aria-label="Consultar mis esquemas" onClick={onDocs}><Icon name="book" /></button>} />}
         {mode === 'photo' && <div className="stack">
           <input ref={file} id="ph" type="file" accept="image/*" multiple hidden onChange={(e) => { void addPhotos(e.target.files); e.target.value = ''; }} />
           {photos.length > 0 && <div className="photos">{photos.map((p, i) => <div key={p.url}><img src={p.url} alt={`Hoja ${i + 1}`} /><button className="icon-btn" aria-label={`Quitar la hoja ${i + 1}`} onClick={() => setPhotos(photos.filter((x) => x !== p))}><Icon name="x" size={16} /></button></div>)}</div>}

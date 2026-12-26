@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../store/Store';
 import { CardView } from '../components/CardView';
+import { DocPeek } from '../components/DocPeek';
 import { Bar, Icon } from '../components/ui';
 import { load, store, type Running } from '../lib/session';
 import { useOutbox } from '../lib/outbox';
@@ -12,6 +13,7 @@ export function Study() {
   const nav = useNavigate();
   const unsent = useOutbox().filter((p) => !p.sent && card[p.card]).length;
   const [run, setRun] = useState<Running | null>(load);
+  const [peek, setPeek] = useState<boolean | null>(null); // null: aún no se ha abierto
   useStudyClock(addSeconds);
   const ids = run?.cards.filter((id) => card[id]) ?? [];
   const i = run?.i ?? 0, c = card[ids[i]];
@@ -43,8 +45,9 @@ export function Study() {
   const onLater = () => { const x = { ...run, i: i + 1 }; store(x); setRun(x); scrollTo(0, 0); document.getElementById('run')?.scrollTo(0, 0); };
   return (
     <div id="run" className="run">
-      <header className="run-head"><button className="icon-btn" aria-label="Salir" onClick={leave}><Icon name="x" /></button><div className="grow"><Bar v={i / ids.length} /></div><span className="small strong muted">{i + 1} de {ids.length}</span></header>
-      <CardView key={c.id + i} card={c} onGrade={onGrade} onLater={onLater} />
+      <header className="run-head"><button className="icon-btn" aria-label="Salir" onClick={leave}><Icon name="x" /></button><div className="grow"><Bar v={i / ids.length} /></div><span className="small strong muted">{i + 1} de {ids.length}</span><button className="btn peek-btn" aria-expanded={!!peek} onClick={() => setPeek(!peek)}><Icon name="book" size={18} />Esquemas</button></header>
+      <CardView key={c.id + i} card={c} onGrade={onGrade} onLater={onLater} onDocs={() => setPeek(true)} />
+      {peek !== null && <DocPeek topic={`${c.subject}/${c.topic}`} open={peek} onClose={() => setPeek(false)} />}
     </div>
   );
 }
