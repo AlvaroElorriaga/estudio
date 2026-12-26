@@ -7,10 +7,11 @@ import { pendings, remove, save, useOutbox } from '../lib/outbox';
 import { uid } from '../lib/dates';
 import { decode, toJpeg } from '../lib/ink';
 import { applyGrade } from '../lib/plan';
+import { isKey } from '../lib/key';
 import { GRADES, KIND_LABEL, type Attempt, type Card, type Grade } from '../types';
 import { AskSheet, ClaudeSheet } from './Claude';
 import { Pad, useDraft } from './Pad';
-import { Icon, Md, Seg } from './ui';
+import { Icon, Md, Seg, Star } from './ui';
 
 type Mode = 'head' | 'write' | 'sheet' | 'photo';
 const SYMBOLS = ['∀', '∃', '∈', '⊂', '∪', '∩', '∅', '≤', '≥', '≠', '→', '⇒', '⇔', '∞', '∫', '∑', '‖·‖', '⟨·,·⟩', 'ε', 'δ', 'μ', 'λ', 'σ', '∎'];
@@ -140,7 +141,7 @@ export function CardView({ card, onGrade, onLater }: { card: Card; onGrade?: (g:
     <div className="study">
       <div className="stack">
         <section className="card">
-          <span className="small strong acc">{[card.ref, KIND_LABEL[card.kind]].filter(Boolean).join(' · ')}</span>
+          <span className="small strong acc">{isKey(card.id) && <><Star /> Imprescindible · </>}{[card.ref, KIND_LABEL[card.kind]].filter(Boolean).join(' · ')}</span>
           <h1 className="q">{card.title}</h1>
           <Md>{card.front}</Md>
         </section>

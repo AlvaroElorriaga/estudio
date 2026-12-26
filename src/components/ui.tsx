@@ -20,6 +20,10 @@ export const Icon = ({ name, size = 20 }: { name: string; size?: number }) => (
   </svg>
 );
 
+export const Star = ({ size = 15 }: { size?: number }) => (
+  <svg className="star" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" role="img" aria-label="Imprescindible"><title>Imprescindible</title><path d="m12 2 3 6.6 7 .8-5.200 4.900 1.400 7.100L12 17.900l-6.200 3.500 1.400-7.100L2 9.400l7-.8z" /></svg>
+);
+
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const inline = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/_\((.+?)\)_/g, '<i>$1</i>');
 const tex = (s: string, d: boolean) => { try { return katex.renderToString(s, { displayMode: d, throwOnError: false, strict: false }); } catch { return esc(s); } };

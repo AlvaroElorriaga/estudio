@@ -3,8 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useStore } from '../store/Store';
 import { uid } from '../lib/dates';
 import { start } from '../lib/session';
+import { isKey } from '../lib/key';
 import { KIND_LABEL, type Kind, type Subject } from '../types';
-import { Badge, Bar, Icon, Sheet } from '../components/ui';
+import { Badge, Bar, Icon, Sheet, Star } from '../components/ui';
 
 const ICON: Record<Kind, string> = { def: 'cards', thm: 'cards', proof: 'book', example: 'search', error: 'x', exercise: 'pen' };
 export function CardRow({ id }: { id: string }) {
@@ -13,7 +14,7 @@ export function CardRow({ id }: { id: string }) {
   return (
     <Link to={'/ficha/' + id} className="item">
       <Badge icon={ICON[c.kind]} done={(r?.n ?? 0) >= settings.minReviews && r?.lastGrade === 2} />
-      <div className="grow"><b className="ell">{c.title}</b><div className="small muted">{[c.ref, KIND_LABEL[c.kind], c.draft ? 'borrador' : r ? `${r.n} ${r.n === 1 ? 'repaso' : 'repasos'}` : 'sin ver', c.flagged ? 'por revisar' : ''].filter(Boolean).join(' · ')}</div></div>
+      <div className="grow"><b className="ell">{isKey(id) && <><Star /> </>}{c.title}</b><div className="small muted">{[c.ref, KIND_LABEL[c.kind], c.draft ? 'borrador' : r ? `${r.n} ${r.n === 1 ? 'repaso' : 'repasos'}` : 'sin ver', c.flagged ? 'por revisar' : ''].filter(Boolean).join(' · ')}</div></div>
       {r && <i className={'dot g' + r.lastGrade} aria-label={['Mal', 'Regular', 'Bien'][r.lastGrade]} />}
     </Link>
   );
