@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../store/Store';
+import { tidy } from '../lib/claude';
 import { dayLabel, uid } from '../lib/dates';
 import { carry, lastPending, pendingOf } from '../lib/notes';
 import { PIN, type Card, type Todo } from '../types';
@@ -69,7 +70,7 @@ export function IdeaNote({ card, hide }: { card: Card; hide: boolean }) {
       {shut ? <button className="hollow" onClick={() => setSeen(true)}>Tapada para que lo intentes antes. Toca para verla.</button>
         : text ? <Md>{text}</Md> : <button className="hollow" onClick={() => setEdit(true)}>Escribe con tus palabras cómo se hace.</button>}
     </section>
-    {edit && <NoteForm title="Idea general" hint="Acotar por una función integrable y usar DCT" first={text} onSave={(t) => { setSeen(true); void saveCard({ ...card, idea: t.trim() ? t : undefined }); }} onClose={() => setEdit(false)} />}
+    {edit && <NoteForm title="Idea general" hint="Acotar por una función integrable y usar DCT" first={text} onSave={(t) => { setSeen(true); void saveCard({ ...card, idea: tidy(t) || undefined }); }} onClose={() => setEdit(false)} />}
   </>;
 }
 

@@ -62,6 +62,7 @@ describe('preguntar dudas a Claude', () => {
   it('lleva la ficha y solo los apartados que tienen algo', () => {
     const m = question(c, 'Medida', { doubt: 'el paso 2', answer: ' ', missing: ['falta x'] });
     expect(m).toContain('de Medida'); expect(m).toContain(c.front); expect(m).toContain(c.back);
+    expect(m).toContain('IDEA GENERAL'); expect(m).toContain('post-it');
     expect(m).toContain('LO QUE NO ENTIENDO\nel paso 2'); expect(m).toContain('- falta x'); expect(m).not.toContain('MI RESPUESTA');
   });
   it('el enlace conserva el mensaje y se queda sin él si es larguísimo', () => {

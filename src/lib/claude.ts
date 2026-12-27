@@ -66,7 +66,9 @@ Dentro del bloque: fórmulas LaTeX entre signos $ (o $$ si van aparte), negrita 
 /** El mensaje que abre un chat para entender una ficha. */
 export function question(c: Card, subject: string, x: { doubt?: string; answer?: string; missing?: string[] } = {}): string {
   const part = (t: string, s?: string) => (s?.trim() ? `\n\n${t}\n${s.trim()}` : '');
-  return `Soy estudiante de matemáticas y no entiendo esta pregunta${subject ? ` de ${subject}` : ''}, ni siquiera viendo la solución. Explícamela en español, con detalle y paso a paso: primero la idea, luego por qué se da cada paso y qué resultado se usa, y un ejemplo sencillo si ayuda. Deja los términos importantes también en inglés, porque el examen es en inglés. Si la solución tiene algún error, avísame. Después te iré haciendo preguntas.`
+  return `Soy estudiante de matemáticas y no entiendo esta pregunta${subject ? ` de ${subject}` : ''}, ni siquiera viendo la solución. Explícamela en español, con detalle y paso a paso: primero la idea, luego por qué se da cada paso y qué resultado se usa, y un ejemplo sencillo si ayuda. Deja los términos importantes también en inglés, porque el examen es en inglés. Si la solución tiene algún error, avísame. Después te iré haciendo preguntas.
+
+Al final de esta primera respuesta, dame también la IDEA GENERAL del problema en un bloque de código aparte, para copiarla y pegarla en el post-it de mi ficha: en español, de 2 a 4 líneas cortas que empiecen por «- », con qué pista del enunciado me dice qué usar, el truco o resultado clave y los pasos en orden. No copies la solución entera. Dentro del bloque, las fórmulas en LaTeX entre signos $, negrita con ** y sin títulos con #.`
     + part('LO QUE NO ENTIENDO', x.doubt) + part('PREGUNTA', `${[KIND_LABEL[c.kind], c.ref, c.title].filter(Boolean).join(' · ')}\n${c.front}`)
     + part('SOLUCIÓN DE MI FICHA', c.back) + part('MI RESPUESTA', x.answer) + part('FALLOS QUE ME HAN MARCADO', x.missing?.map((m) => '- ' + m).join('\n'));
 }
@@ -78,7 +80,7 @@ export const chatLink = (msg: string) => { const q = encodeURIComponent(msg); re
 export interface Reply { code: string; score: number; missing: string[]; good: string[]; english: string[]; comment: string; solution: string }
 
 /** Claude escribe a veces \( \) y títulos con #, que la app no entiende. */
-const tidy = (s: string) => s
+export const tidy = (s: string) => s
   .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$$${m}$$`).replace(/\\\((.+?)\\\)/g, (_, m) => `$${m}$`)
   .replace(/^#{1,6}\s+(.+)$/gm, (_, t: string) => `**${t.replace(/\*\*/g, '')}**`).trim();
 const items = (s: string) => {

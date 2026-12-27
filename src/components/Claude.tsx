@@ -72,7 +72,7 @@ export function AskSheet({ card, answer, missing, onClose }: { card: Card; answe
       <label className="field">¿Qué no entiendes? (opcional)<textarea id="ask-t" className="input" rows={3} value={doubt} onChange={(e) => setDoubt(e.target.value)} /></label>
       <span className="small muted">Claude recibe {new Intl.ListFormat('es').format(['la pregunta', 'la solución', ...(answer?.trim() ? ['tu respuesta'] : []), ...(missing?.length ? ['tus fallos'] : [])])}.</span>
       <a className="btn primary" href={chatLink(msg)} target="_blank" rel="noopener noreferrer" onClick={copy}><Icon name="chat" size={18} />Abrir chat con Claude</a>
-      <span className="small muted">Si el chat se abre vacío, pega el mensaje: ya está copiado.</span>
+      <span className="small muted">Si el chat se abre vacío, pega el mensaje: ya está copiado. Al final, Claude te dará la idea general para pegarla en el post-it de la ficha.</span>
       <button className="link" onClick={copy}>Copiar solo el mensaje</button>
     </Sheet>
   );
