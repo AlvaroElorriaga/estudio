@@ -46,6 +46,8 @@ export interface Card {
   folders?: string[];
   /** Descartada: no sale en el plan ni al estudiar, pero no se borra. */
   off?: boolean;
+  /** Tu post-it: la idea general del problema. */
+  idea?: string;
 }
 
 /** 0 = mal, 1 = regular, 2 = bien */

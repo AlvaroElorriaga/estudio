@@ -12,6 +12,7 @@ import { GRADES, KIND_LABEL, type Attempt, type Card, type Grade } from '../type
 import { AskSheet, ClaudeSheet } from './Claude';
 import { FolderSheet } from './FolderSheet';
 import { Pad, useDraft } from './Pad';
+import { IdeaNote } from './PostIts';
 import { Icon, Md, Seg, Star, Symbols } from './ui';
 
 type Mode = 'head' | 'write' | 'sheet' | 'photo';
@@ -145,6 +146,8 @@ export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card
           <h1 className="q">{card.title}</h1>
           <Md>{card.front}</Md>
         </section>
+
+        {!card.draft && <IdeaNote card={card} hide={!!onGrade && !open} />}
 
         {card.hints.length > 0 && !open && <section className="card stack">
           <div className="between"><h2>Pistas</h2>{hints < card.hints.length && <button className="link" onClick={() => setHints(hints + 1)}>{hints ? 'Otra pista' : 'Dame una pista'}</button>}</div>

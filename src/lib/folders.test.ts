@@ -21,7 +21,11 @@ describe('carpetas y descartadas', () => {
     expect(keepMine(card('a', { off: true }), card('a')).off).toBeUndefined(); // la habías recuperado
     expect(keepMine(card('a', { folders: ['imp'], off: true }))).toMatchObject({ folders: ['imp'], off: true });
   });
-  it('al compartir no van tus carpetas', () => {
-    expect(sharePack(s, [card('a', { folders: ['imp'], off: true })]).cards).toEqual([card('a')]);
+  it('volver a importar no borra tu idea', () => {
+    expect(keepMine(card('a'), card('a', { idea: 'usar Fubini' })).idea).toBe('usar Fubini');
+    expect(keepMine(card('a', { idea: 'copia' }), card('a')).idea).toBe('copia');
+  });
+  it('al compartir no van tus carpetas ni tu idea', () => {
+    expect(sharePack(s, [card('a', { folders: ['imp'], off: true, idea: 'x' })]).cards).toEqual([card('a')]);
   });
 });
