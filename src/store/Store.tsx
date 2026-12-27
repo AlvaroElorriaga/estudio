@@ -7,7 +7,7 @@ import { planOf, replan, sessionsOf, type Patch, type World } from '../lib/secre
 import { today } from '../lib/dates';
 import { keepMine } from '../lib/files';
 import { join, localDel, localGet, localPut } from '../lib/docs';
-import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type InkPage, type InkSheet, type Pack, type Review, type Session, type Settings, type StudyDoc, type Subject, type Task } from '../types';
+import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type InkPage, type InkSheet, type Note, type Pack, type Review, type Session, type Settings, type StudyDoc, type Subject, type Task } from '../types';
 
 interface StoreValue {
   ready: boolean; user: User | null; demo: boolean; error: string | null;
@@ -28,6 +28,8 @@ interface StoreValue {
   /** Hojas a mano, de la más nueva a la más antigua. */
   sheets: InkSheet[];
   saveSheet(s: InkSheet): void; saveInk(p: InkPage): void; loadInk(s: InkSheet): Promise<string[]>; deleteSheet(s: InkSheet): void;
+  /** Post-its, por id. */
+  notes: Record<string, Note>; saveNote(n: Note): void;
   /** Tus documentos, del más nuevo al más antiguo. */
   docs: StudyDoc[];
   addDoc(d: StudyDoc, parts: string[], onProgress: (x: number) => void): Promise<void>; saveDoc(d: StudyDoc): void; loadDoc(d: StudyDoc): Promise<Uint8Array<ArrayBuffer>>; deleteDoc(d: StudyDoc): void;
@@ -39,7 +41,7 @@ interface StoreValue {
 
 const Ctx = createContext<StoreValue | null>(null);
 export const useStore = () => useContext(Ctx)!;
-const COLLS: Coll[] = ['cards', 'reviews', 'subjects', 'tasks', 'days', 'attempts', 'settings', 'sheets', 'docs'];
+const COLLS: Coll[] = ['cards', 'reviews', 'subjects', 'tasks', 'days', 'attempts', 'settings', 'sheets', 'docs', 'notes'];
 const byId = <T extends { id: string }>(l: T[]) => Object.fromEntries(l.map((x) => [x.id, x])) as Record<string, T>;
 
 export function StoreProvider({ children }: { children: ReactNode }) {
@@ -87,6 +89,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const days = useMemo(() => byId((data.days ?? []) as Day[]), [data.days]);
   const attempts = useMemo(() => ((data.attempts ?? []) as Attempt[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.attempts]);
   const sheets = useMemo(() => ((data.sheets ?? []) as InkSheet[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.sheets]);
+  const notes = useMemo(() => byId((data.notes ?? []) as Note[]), [data.notes]);
   const docs = useMemo(() => ((data.docs ?? []) as unknown as StudyDoc[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.docs]);
   const settings: Settings = useMemo(() => ({ ...DEFAULT_SETTINGS, ...((data.settings ?? []).find((x) => x.id === 'main') as Partial<Settings> | undefined) }), [data.settings]);
 
@@ -156,6 +159,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return d.ink as string;
     })),
     deleteSheet: (s) => { void b!.remove('sheets', s.id); s.pages.forEach((_, i) => void b!.remove('ink', `${s.id}_${i}`)); },
+    notes,
+    saveNote: (n) => { b!.put('notes', n as never).catch(() => showToast('No se pudo guardar el post-it')); },
     docs,
     addDoc: async (d, parts, onProgress) => {
       if (!demoMode && !navigator.onLine) throw new Error('Necesitas internet para guardar un documento.');
@@ -227,6 +232,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (p.attempts?.length) await b!.putMany('attempts', p.attempts as never);
       if (p.ink?.length) await b!.putMany('ink', p.ink as never);
       if (p.sheets?.length) await b!.putMany('sheets', p.sheets as never);
+      if (p.notes?.length) await b!.putMany('notes', p.notes.filter((n) => !notes[n.id]) as never);
       if (p.days?.length) await b!.putMany('days', p.days as never);
       const saved = (data.settings ?? []).find((x) => x.id === 'main') ?? {};
       if (p.settings) await b!.put('settings', { ...p.settings, ...saved, id: 'main', ...(p.settings.folders ? { folders: [...settings.folders, ...p.settings.folders.filter((f) => !settings.folders.some((x) => x.id === f.id))] } : {}) } as never);
@@ -239,7 +245,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const ink = sheets.length ? ((await b!.all('ink')) as unknown as InkPage[]).filter((x) => mine.has(x.id)) : [];
       if (ink.length < mine.size) throw new Error('Faltan hojas por descargar. Conéctate a internet y prueba otra vez.');
       const { geminiKey: _, ...safe } = settings;
-      return { app: 'estudio', version: 1, subjects, cards, tasks, settings: safe, reviews: Object.values(reviews), days: Object.values(days), attempts, sheets, ink };
+      return { app: 'estudio', version: 1, subjects, cards, tasks, settings: safe, reviews: Object.values(reviews), days: Object.values(days), attempts, sheets, ink, notes: Object.values(notes) };
     },
     toast, showToast,
     logout: async () => { if (auth) await signOut(auth); },

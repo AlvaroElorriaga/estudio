@@ -4,6 +4,7 @@ import { useStore } from '../store/Store';
 import { Agenda, useRows } from '../components/Agenda';
 import { Bar, Icon } from '../components/ui';
 import { SecretaryButton } from '../components/Secretary';
+import { PostIts } from '../components/PostIts';
 import { ImportButton } from '../components/ImportButton';
 import { addDays, cap, DAY1, dayLabel, dayNum, diff, fmtMin, monday, monthName } from '../lib/dates';
 import { minutesOn, quickPick } from '../lib/plan';
@@ -57,6 +58,7 @@ export function Today() {
       </div>
       <div className="between"><h2>{sel === now ? 'Hoy' : dayLabel(sel)}</h2><span className="small strong muted">{sel <= now ? `${Math.floor(spent)} de ${fmtMin(goal)}` : fmtMin(rows.reduce((a, r) => a + r.minutes, 0))}</span></div>
       {sel === now && goal > 0 && <Bar v={spent / goal} />}
+      <PostIts key={sel} date={sel} />
       <SecretaryButton />
       <Agenda date={sel} />
       {sel === now && <>

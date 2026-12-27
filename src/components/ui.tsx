@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import katex from 'katex';
 
@@ -76,6 +76,19 @@ export function Sheet({ title, onClose, children, chat }: { title: string; onClo
         {children}
       </div>
     </div>, document.body);
+}
+
+const SYMBOLS = ['∀', '∃', '∈', '⊂', '∪', '∩', '∅', '≤', '≥', '≠', '→', '⇒', '⇔', '∞', '∫', '∑', '‖·‖', '⟨·,·⟩', 'ε', 'δ', 'μ', 'λ', 'σ', '∎'];
+/** Botones para meter símbolos donde está el cursor. */
+export function Symbols({ area, value, onChange }: { area: RefObject<HTMLTextAreaElement | null>; value: string; onChange: (s: string) => void }) {
+  const insert = (s: string) => {
+    const el = area.current; if (!el) return;
+    const a = el.selectionStart, b = el.selectionEnd;
+    onChange(value.slice(0, a) + s + value.slice(b));
+    const at = s.includes('·') ? a + 1 : a + s.length;
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(at, s.includes('·') ? a + s.length - 1 : at); });
+  };
+  return <div className="symbols">{SYMBOLS.map((s) => <button type="button" key={s} onClick={() => insert(s)}>{s}</button>)}</div>;
 }
 
 export const Badge = ({ icon, done }: { icon: string; done?: boolean }) => <div className={'badge' + (done ? ' done' : '')}><Icon name={done ? 'check' : icon} /></div>;

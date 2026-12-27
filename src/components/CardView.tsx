@@ -12,10 +12,9 @@ import { GRADES, KIND_LABEL, type Attempt, type Card, type Grade } from '../type
 import { AskSheet, ClaudeSheet } from './Claude';
 import { FolderSheet } from './FolderSheet';
 import { Pad, useDraft } from './Pad';
-import { Icon, Md, Seg, Star } from './ui';
+import { Icon, Md, Seg, Star, Symbols } from './ui';
 
 type Mode = 'head' | 'write' | 'sheet' | 'photo';
-const SYMBOLS = ['∀', '∃', '∈', '⊂', '∪', '∩', '∅', '≤', '≥', '≠', '→', '⇒', '⇔', '∞', '∫', '∑', '‖·‖', '⟨·,·⟩', 'ε', 'δ', 'μ', 'λ', 'σ', '∎'];
 const toGrade = (s: number): Grade => (s < 5 ? 0 : s < 8 ? 1 : 2);
 const num = (n: number) => String(n).replace('.', ',');
 const SOURCE: Partial<Record<Card['source'], string>> = {
@@ -72,13 +71,6 @@ export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card
   const marked = keys.filter(Boolean).length;
   const suggested: Grade | null = res ? toGrade(score) : keys.length && marked ? (marked === keys.length ? 2 : marked >= keys.length / 2 ? 1 : 0) : null;
 
-  const insert = (s: string) => {
-    const el = area.current; if (!el) return;
-    const a = el.selectionStart, b = el.selectionEnd;
-    setText(text.slice(0, a) + s + text.slice(b));
-    const at = s.includes('·') ? a + 1 : a + s.length;
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(at, s.includes('·') ? a + s.length - 1 : at); });
-  };
   const addPhotos = async (fs: FileList | null) => {
     setErr('');
     for (const f of Array.from(fs ?? []).slice(0, 5 - photos.length)) {
@@ -165,7 +157,7 @@ export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card
         {mode === 'write' && <div className="stack tight">
           <label className="small strong muted" htmlFor="ans">Tu respuesta</label>
           <textarea id="ans" ref={area} className="input" rows={6} value={text} onChange={(e) => setText(e.target.value)} />
-          <div className="symbols">{SYMBOLS.map((s) => <button key={s} onClick={() => insert(s)}>{s}</button>)}</div>
+          <Symbols area={area} value={text} onChange={setText} />
         </div>}
         {mode === 'sheet' && (sheet
           ? <button className="card sheet-open" onClick={() => setPad(true)}>{sheet.thumb && <img src={sheet.thumb} alt="" />}<span className="grow"><b>Seguir en la hoja</b><span className="small muted">{sheet.pages.length === 1 ? '1 página' : `${sheet.pages.length} páginas`}, guardada</span></span><Icon name="right" /></button>

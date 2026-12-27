@@ -151,6 +151,11 @@ export interface StudyDoc {
 }
 export interface DocPart { id: string; data: string }
 
+/** Un post-it. El de cada día lleva la fecha como id; el de «para no olvidar» es PIN. */
+export interface Note { id: string; items?: Todo[]; text?: string }
+export interface Todo { id: string; t: string; done?: boolean }
+export const PIN = 'fijo';
+
 export interface Folder { id: string; name: string }
 
 export interface Settings {
@@ -187,4 +192,5 @@ export interface Pack {
   attempts?: Attempt[];
   sheets?: InkSheet[];
   ink?: InkPage[];
+  notes?: Note[];
 }
