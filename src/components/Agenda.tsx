@@ -25,7 +25,7 @@ export function useRows(date: string): Row[] {
 }
 
 export function Agenda({ date }: { date: string }) {
-  const { now, saveTask, skipSession, doneToday, showToast } = useStore();
+  const { now, saveTask, skipSession, doneToday, showToast, card } = useStore();
   const nav = useNavigate();
   const rows = useRows(date);
   const [edit, setEdit] = useState<Task | null>(null);
@@ -36,7 +36,7 @@ export function Agenda({ date }: { date: string }) {
   const open = (r: Row) => {
     if (r.s) { const left = r.s.cards.filter((c) => !doneToday.has(c)); start(nav, r.s.title, left.length ? left : r.s.cards); }
     else if (r.t?.kind === 'mock') nav('/simulacro/' + r.t.id);
-    else if (r.t?.cards?.length) start(nav, r.t.title, r.t.cards);
+    else if (r.t?.cards?.length) { const on = r.t.cards.filter((c) => !card[c]?.off); start(nav, r.t.title, on.length ? on : r.t.cards); }
     else if (r.t) void saveTask({ ...r.t, done: !r.t.done });
   };
   const move = (s: Session, to: string) => {

@@ -42,6 +42,10 @@ export interface Card {
   draft?: boolean;
   /** «Esto no me cuadra»: para revisar. */
   flagged?: string;
+  /** Carpetas en las que está. */
+  folders?: string[];
+  /** Descartada: no sale en el plan ni al estudiar, pero no se borra. */
+  off?: boolean;
 }
 
 /** 0 = mal, 1 = regular, 2 = bien */
@@ -147,6 +151,8 @@ export interface StudyDoc {
 }
 export interface DocPart { id: string; data: string }
 
+export interface Folder { id: string; name: string }
+
 export interface Settings {
   id: 'main';
   theme: 'dark' | 'light' | 'system';
@@ -158,13 +164,14 @@ export interface Settings {
   minReviews: number;
   /** Temas por los que empezar; el resto va detrás en su orden. */
   topicOrder: string[];
+  folders: Folder[];
   geminiKey?: string;
   geminiModel?: string;
   lastBackup?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  id: 'main', theme: 'dark', week: [90, 90, 90, 90, 90, 180, 180], special: {}, startTime: '16:30', minReviews: 3, topicOrder: [],
+  id: 'main', theme: 'dark', week: [90, 90, 90, 90, 90, 180, 180], special: {}, startTime: '16:30', minReviews: 3, topicOrder: [], folders: [{ id: 'imp', name: 'Importantes' }],
 };
 
 /** Archivo que se importa o se comparte. */

@@ -10,6 +10,7 @@ import { applyGrade } from '../lib/plan';
 import { isKey } from '../lib/key';
 import { GRADES, KIND_LABEL, type Attempt, type Card, type Grade } from '../types';
 import { AskSheet, ClaudeSheet } from './Claude';
+import { FolderSheet } from './FolderSheet';
 import { Pad, useDraft } from './Pad';
 import { Icon, Md, Seg, Star } from './ui';
 
@@ -21,7 +22,7 @@ const SOURCE: Partial<Record<Card['source'], string>> = {
   claude: 'Escrita por Claude, sin comprobar por el profesor.', ai: 'Añadida por la IA: no está en tus apuntes.',
 };
 
-export function CardView({ card, onGrade, onLater, onDocs }: { card: Card; onGrade?: (g: Grade) => void; onLater?: () => void; onDocs?: () => void }) {
+export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card; onGrade?: (g: Grade) => void; onLater?: () => void; onDocs?: () => void; onOff?: () => void }) {
   const { settings, reviews, subjects, now, attempts, saveAttempt, saveCard, saveSheet, sheets, loadInk, showToast } = useStore();
   const sheet = useDraft(card.id);
   const [pad, setPad] = useState(false);
@@ -40,6 +41,7 @@ export function CardView({ card, onGrade, onLater, onDocs }: { card: Card; onGra
   const waiting = useOutbox().find((p) => p.card === card.id);
   const [send, setSend] = useState(false);
   const [ask, setAsk] = useState(false);
+  const [filing, setFiling] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
   const [score, setScore] = useState(0);
@@ -124,6 +126,12 @@ export function CardView({ card, onGrade, onLater, onDocs }: { card: Card; onGra
     if (used) saveSheet({ ...used, done: true, grade: g, ...(res && mode === 'sheet' ? { score } : {}) });
     onGrade?.(g);
   };
+  const discard = () => {
+    if (attempt) close(score);
+    void saveCard({ ...card, off: card.off ? undefined : true });
+    if (card.off) showToast('Vuelve a estar en tu estudio'); else if (onOff) onOff(); else showToast('Descartada');
+  };
+  const folders = settings.folders.filter((f) => card.folders?.includes(f.id));
   const flag = () => { void saveCard({ ...card, flagged: card.flagged ? undefined : 'No me cuadra' }); showToast(card.flagged ? 'Marca quitada' : 'Marcada para revisar'); };
   const ready = mode === 'write' ? text.trim().length > 3 : mode === 'sheet' ? !!sheet : photos.length > 0;
 
@@ -209,6 +217,11 @@ export function CardView({ card, onGrade, onLater, onDocs }: { card: Card; onGra
         {(open || res) && <button className="btn" onClick={() => setAsk(true)}><Icon name="chat" size={18} />No lo entiendo: preguntar a Claude</button>}
         {ask && <AskSheet card={card} answer={mode === 'write' ? text : undefined} missing={res?.missing} onClose={() => setAsk(false)} />}
         {onGrade && (open || res) && <div className="grades">{GRADES.map((l, i) => <button key={l} className={suggested === i ? 'on' : ''} onClick={() => finish(i as Grade)}><b>{l}</b><span>{inDays(i as Grade)}</span></button>)}</div>}
+        {!card.draft && <div className="two">
+          <button className="btn" onClick={() => setFiling(true)}><Icon name="folder" size={18} /><span className="ell">{folders.length === 1 ? folders[0].name : folders.length ? `En ${folders.length} carpetas` : 'Carpeta'}</span></button>
+          <button className="btn" disabled={busy || saving} onClick={discard}><Icon name={card.off ? 'redo' : 'off'} size={18} />{card.off ? 'Recuperar' : 'Descartar'}</button>
+        </div>}
+        {filing && <FolderSheet card={card} onClose={() => setFiling(false)} />}
       </div>
     </div>
   );

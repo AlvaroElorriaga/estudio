@@ -8,6 +8,7 @@ import { Today } from './pages/Today';
 import { Week } from './pages/Week';
 import { Topics } from './pages/Topics';
 import { TopicPage } from './pages/TopicPage';
+import { FolderPage } from './pages/FolderPage';
 import { CardPage } from './pages/CardPage';
 import { Study } from './pages/Study';
 import { Mock } from './pages/Mock';
@@ -35,6 +36,7 @@ export function App() {
         <Route path="/semana" element={<Week />} />
         <Route path="/temas" element={<Topics />} />
         <Route path="/temas/:subject/:topic" element={<TopicPage />} />
+        <Route path="/carpeta/:id" element={<FolderPage />} />
         <Route path="/ficha/:id" element={<CardPage />} />
         <Route path="/apuntes" element={<Notes />} />
         <Route path="/progreso" element={<Progress />} />

@@ -6,20 +6,22 @@ import { DocPeek } from '../components/DocPeek';
 import { Bar, Icon } from '../components/ui';
 import { load, store, type Running } from '../lib/session';
 import { useOutbox } from '../lib/outbox';
-import type { Grade } from '../types';
+import type { Card, Grade } from '../types';
 
 export function Study() {
-  const { card, grade, addSeconds, tasks, saveTask, now } = useStore();
+  const { card, saveCard, grade, addSeconds, tasks, saveTask, now } = useStore();
   const nav = useNavigate();
   const unsent = useOutbox().filter((p) => !p.sent && card[p.card]).length;
   const [run, setRun] = useState<Running | null>(load);
   const [peek, setPeek] = useState<boolean | null>(null); // null: aún no se ha abierto
+  const [gone, setGone] = useState<Card | null>(null); // la que acabas de descartar
   useStudyClock(addSeconds);
   const ids = run?.cards.filter((id) => card[id]) ?? [];
   const i = run?.i ?? 0, c = card[ids[i]];
   const leave = () => { const to = run?.back ?? '/'; store(null); nav(to, { replace: true }); };
 
   if (!run || !ids.length) return <div className="center"><p>No hay ninguna sesión en marcha.</p><button className="btn primary" onClick={leave}>Volver</button></div>;
+  const undo = gone && <div className="note between" role="status"><span className="ell">Descartada: {gone.title}</span><button className="link" onClick={() => { void saveCard({ ...gone, off: undefined }); const x = { ...run, i: Math.max(0, i - 1) }; store(x); setRun(x); setGone(null); }}>Deshacer</button></div>;
   if (!c) {
     const r = Object.values(run.results), n = (g: number) => r.filter((x) => x === g).length;
     const failed = ids.filter((id) => run.results[id] === 0);
@@ -28,25 +30,29 @@ export function Study() {
         <div className="badge done big"><Icon name="check" size={34} /></div>
         <h1>{run.title}, hecho</h1>
         <p className="muted">{!r.length ? 'Todavía sin notas.' : <>{r.length} {r.length === 1 ? 'ficha' : 'fichas'}: {n(2)} bien, {n(1)} regular y {n(0)} mal.</>}</p>
+        {undo}
         {failed.length > 0 && <button className="btn" onClick={() => { const x = { ...run, title: 'Repetir falladas', cards: failed, i: 0, results: {} }; store(x); setRun(x); }}><Icon name="redo" size={18} />Repetir las falladas</button>}
         {unsent > 0 && <button className="btn" onClick={() => { store(null); nav('/claude', { replace: true }); }}><Icon name="send" size={18} />{unsent === 1 ? 'Enviar 1 a Claude' : `Enviar ${unsent} a Claude`}</button>}
         <button className="btn primary" onClick={leave}>Terminar</button>
       </div>
     );
   }
-  const onGrade = (g: Grade) => {
-    void grade(c.id, g);
-    const x = { ...run, i: i + 1, results: { ...run.results, [c.id]: g } };
-    store(x); setRun(x); scrollTo(0, 0); document.getElementById('run')?.scrollTo(0, 0);
+  const next = (x: Running) => { store(x); setRun(x); scrollTo(0, 0); document.getElementById('run')?.scrollTo(0, 0); };
+  /** Pasa a la siguiente con esta resuelta: con nota o descartada. */
+  const settle = (x: Running, off?: string) => {
+    next(x);
     // Si era una tarea tuya con fichas, queda hecha al acabarla.
-    if (x.i >= ids.length) tasks.filter((t) => !t.done && t.kind === 'study' && t.date <= now && t.cards?.length && t.cards.every((id) => id in x.results)).forEach((t) => void saveTask({ ...t, done: true }));
+    if (x.i >= ids.length) tasks.filter((t) => !t.done && t.kind === 'study' && t.date <= now && t.cards?.length && t.cards.every((id) => id in x.results || id === off || card[id]?.off)).forEach((t) => void saveTask({ ...t, done: true }));
   };
+  const onGrade = (g: Grade) => { setGone(null); void grade(c.id, g); settle({ ...run, i: i + 1, results: { ...run.results, [c.id]: g } }); };
+  const onOff = () => { setGone(c); settle({ ...run, i: i + 1 }, c.id); };
   // «Dejar para luego»: pasa a la siguiente sin poner nota.
-  const onLater = () => { const x = { ...run, i: i + 1 }; store(x); setRun(x); scrollTo(0, 0); document.getElementById('run')?.scrollTo(0, 0); };
+  const onLater = () => { setGone(null); next({ ...run, i: i + 1 }); };
   return (
     <div id="run" className="run">
       <header className="run-head"><button className="icon-btn" aria-label="Salir" onClick={leave}><Icon name="x" /></button><div className="grow"><Bar v={i / ids.length} /></div><span className="small strong muted">{i + 1} de {ids.length}</span><button className="btn peek-btn" aria-expanded={!!peek} onClick={() => setPeek(!peek)}><Icon name="book" size={18} />Esquemas</button></header>
-      <CardView key={c.id + i} card={c} onGrade={onGrade} onLater={onLater} onDocs={() => setPeek(true)} />
+      {undo && <div className="undo">{undo}</div>}
+      <CardView key={c.id + i} card={c} onGrade={onGrade} onLater={onLater} onOff={onOff} onDocs={() => setPeek(true)} />
       {peek !== null && <DocPeek topic={`${c.subject}/${c.topic}`} open={peek} onClose={() => setPeek(false)} />}
     </div>
   );

@@ -4,8 +4,10 @@ import { useStore } from '../store/Store';
 import { uid } from '../lib/dates';
 import { start } from '../lib/session';
 import { isKey } from '../lib/key';
+import { active } from '../lib/plan';
 import { KIND_LABEL, type Kind, type Subject } from '../types';
 import { Badge, Bar, Icon, Sheet, Star } from '../components/ui';
+import { FolderList } from './FolderPage';
 
 const ICON: Record<Kind, string> = { def: 'cards', thm: 'cards', proof: 'book', example: 'search', error: 'x', exercise: 'pen' };
 export function CardRow({ id }: { id: string }) {
@@ -14,7 +16,7 @@ export function CardRow({ id }: { id: string }) {
   return (
     <Link to={'/ficha/' + id} className="item">
       <Badge icon={ICON[c.kind]} done={(r?.n ?? 0) >= settings.minReviews && r?.lastGrade === 2} />
-      <div className="grow"><b className="ell">{isKey(id) && <><Star /> </>}{c.title}</b><div className="small muted">{[c.ref, KIND_LABEL[c.kind], c.draft ? 'borrador' : r ? `${r.n} ${r.n === 1 ? 'repaso' : 'repasos'}` : 'sin ver', c.flagged ? 'por revisar' : ''].filter(Boolean).join(' · ')}</div></div>
+      <div className="grow"><b className="ell">{isKey(id) && <><Star /> </>}{c.title}</b><div className="small muted">{[c.ref, KIND_LABEL[c.kind], c.draft ? 'borrador' : r ? `${r.n} ${r.n === 1 ? 'repaso' : 'repasos'}` : 'sin ver', c.flagged ? 'por revisar' : '', c.off ? 'descartada' : ''].filter(Boolean).join(' · ')}</div></div>
       {r && <i className={'dot g' + r.lastGrade} aria-label={['Mal', 'Regular', 'Bien'][r.lastGrade]} />}
     </Link>
   );
@@ -29,14 +31,15 @@ export function Topics() {
   const only = params.get('borradores') ? 'draft' : params.get('dudas') ? 'flag' : params.get('fallos') ? 'fail' : '';
   const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const list = q.trim() ? cards.filter((c) => norm(`${c.title} ${c.ref ?? ''} ${c.front}`).includes(norm(q.trim())))
-    : only ? cards.filter((c) => (only === 'draft' ? c.draft : only === 'flag' ? c.flagged : reviews[c.id]?.lastGrade === 0)) : null;
-  const CHIPS: [string, string, number][] = [['fallos', 'Falladas', cards.filter((c) => reviews[c.id]?.lastGrade === 0).length], ['dudas', 'Por revisar', cards.filter((c) => c.flagged).length], ['borradores', 'Borradores', cards.filter((c) => c.draft).length]];
+    : only ? cards.filter((c) => (only === 'draft' ? c.draft : only === 'flag' ? c.flagged : !c.off && reviews[c.id]?.lastGrade === 0)) : null;
+  const CHIPS: [string, string, number][] = [['fallos', 'Falladas', cards.filter((c) => !c.off && reviews[c.id]?.lastGrade === 0).length], ['dudas', 'Por revisar', cards.filter((c) => c.flagged).length], ['borradores', 'Borradores', cards.filter((c) => c.draft).length]];
   return (
     <div className="page">
       <header className="head"><h1>Temas</h1><button className="icon-btn" aria-label="Nueva asignatura" onClick={() => setEdit(blank(subjects.length))}><Icon name="plus" /></button></header>
       <input id="q" className="input" type="search" placeholder="Buscar: Fubini, 5.16, Hölder…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar fichas" />
       <div className="chips">{CHIPS.filter((c) => c[2] > 0).map(([k, l, n]) => <button key={k} className={'chip' + (params.get(k) ? ' on' : '')} onClick={() => setParams(params.get(k) ? {} : { [k]: '1' })}>{l} · {n}</button>)}</div>
       {!list && <Link to="/documentos" className="card row"><Badge icon="page" /><div className="grow"><b>Mis documentos</b><div className="small muted">{docs.length ? `${docs.length} ${docs.length === 1 ? 'guardado' : 'guardados'}` : 'Resúmenes, mapas mentales y esquemas'}</div></div><Icon name="right" size={18} /></Link>}
+      {!list && <FolderList />}
       {list ? <section className="card list">
         {list.slice(0, 80).map((c) => <CardRow key={c.id} id={c.id} />)}
         {!list.length && <div className="empty">No hay nada con eso.</div>}
@@ -45,7 +48,7 @@ export function Topics() {
         <section key={s.id} className="stack">
           <div className="between"><h2>{s.name}</h2><button className="link" onClick={() => setEdit(s)}>Editar</button></div>
           <div className="topics">{s.topics.map((t) => {
-            const cs = cards.filter((c) => c.subject === s.id && c.topic === t.id && !c.draft);
+            const cs = cards.filter((c) => c.subject === s.id && c.topic === t.id && active(c));
             const got = cs.reduce((a, c) => a + Math.min(settings.minReviews, reviews[c.id]?.n ?? 0), 0);
             const bad = cs.filter((c) => reviews[c.id]?.lastGrade === 0).length;
             return <Link key={t.id} to={`/temas/${s.id}/${t.id}`} className="card stack tight"><b>{t.name}</b><span className="small muted">{cs.length} fichas{bad ? ` · ${bad} falladas` : ''}</span><Bar v={cs.length ? got / (cs.length * settings.minReviews) : 0} /></Link>;

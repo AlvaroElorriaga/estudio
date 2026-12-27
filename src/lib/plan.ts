@@ -8,6 +8,8 @@ import { addDays, diff, weekday } from './dates';
 /** Los últimos días antes del examen solo se repasan enunciados y definiciones. */
 export const FINAL_DAYS = 3;
 export const isQuick = (c: Card) => c.minutes <= 2 && c.kind !== 'exercise' && c.kind !== 'proof';
+/** Las que se estudian: ni borradores ni descartadas. */
+export const active = (c: Card) => !c.draft && !c.off;
 const isStatement = (c: Card) => c.kind === 'def' || c.kind === 'thm';
 
 /** La primera vez cuesta más; después se repasa la idea y los puntos clave. */
@@ -185,9 +187,15 @@ function toSessions(d: string, picked: { card: Card; n: number }[], subjects: Su
   return out.sort((a, b) => rank(a) - rank(b));
 }
 
+/** Para practicar un grupo: primero lo fallado, luego lo nunca visto y al final lo que mejor llevas. */
+export function byNeed(cards: Card[], reviews: Record<string, Review>): string[] {
+  const w = (c: Card) => { const r = reviews[c.id]; return !r ? 1 : r.lastGrade === 0 ? 0 : 1 + r.n + r.lastGrade; };
+  return cards.slice().sort((a, b) => w(a) - w(b) || a.order - b.order).map((c) => c.id);
+}
+
 /** Fichas para un rato libre: falladas, las que tocan y las menos vistas. */
 export function quickPick(cards: Card[], reviews: Record<string, Review>, now: string, max = 8): string[] {
-  return cards.filter((c) => !c.draft && isQuick(c) && reviews[c.id]?.last !== now)
+  return cards.filter((c) => active(c) && isQuick(c) && reviews[c.id]?.last !== now)
     .map((c) => { const r = reviews[c.id]; return { id: c.id, s: (r?.lastGrade === 0 ? 0 : r && r.due <= now ? 10 : !r ? 20 : 40 + r.n) + (3 - c.weight) + ((hash(c.id + now) % 100) / 100) }; })
     .sort((a, b) => a.s - b.s).slice(0, max).map((x) => x.id);
 }

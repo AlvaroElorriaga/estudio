@@ -5,6 +5,7 @@ import { firestoreBackend, localBackend, type Backend, type Coll } from './backe
 import { applyGrade, minutesOn, type Plan } from '../lib/plan';
 import { planOf, replan, sessionsOf, type Patch, type World } from '../lib/secretary';
 import { today } from '../lib/dates';
+import { keepMine } from '../lib/files';
 import { join, localDel, localGet, localPut } from '../lib/docs';
 import { DEFAULT_SETTINGS, type Attempt, type Card, type Day, type Grade, type InkPage, type InkSheet, type Pack, type Review, type Session, type Settings, type StudyDoc, type Subject, type Task } from '../types';
 
@@ -78,6 +79,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const loaded = COLLS.every((c) => data[c]);
   const cards = useMemo(() => ((data.cards ?? []) as Card[]).slice().sort((a, z) => a.order - z.order), [data.cards]);
   const card = useMemo(() => byId(cards), [cards]);
+  // Las descartadas no existen para el plan ni para la secretaria.
+  const inPlan = useMemo(() => cards.filter((c) => !c.off), [cards]);
   const subjects = useMemo(() => ((data.subjects ?? []) as Subject[]).slice().sort((a, z) => a.order - z.order), [data.subjects]);
   const tasks = useMemo(() => ((data.tasks ?? []) as Task[]).slice().sort((a, z) => (a.date + (a.time ?? '99')).localeCompare(z.date + (z.time ?? '99'))), [data.tasks]);
   const reviews = useMemo(() => byId((data.reviews ?? []) as Review[]), [data.reviews]);
@@ -102,18 +105,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const day = days[now];
   const frozen = day?.plan;
   const skippedKey = (day?.skipped ?? []).join('|');
-  const world: World = { now, clock: '00:00', cards, reviews, subjects, tasks, days, settings };
+  const world: World = { now, clock: '00:00', cards: inPlan, reviews, subjects, tasks, days, settings };
   // Los segundos de estudio cambian cada poco y no afectan al plan.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const plan = useMemo(() => planOf(world), [cards, reviews, subjects, tasks, settings, now, frozen, skippedKey]);
+  const plan = useMemo(() => planOf(world), [inPlan, reviews, subjects, tasks, settings, now, frozen, skippedKey]);
 
   // El plan de hoy se fija al abrir la app, para que no cambie mientras estudias.
   const freezing = useRef('');
   useEffect(() => {
-    if (!b || !loaded || frozen || !cards.some((c) => !c.draft) || freezing.current === now) return;
+    if (!b || !loaded || frozen || !inPlan.some((c) => !c.draft) || freezing.current === now) return;
     freezing.current = now;
     void b.put('days', { ...(day ?? { seconds: 0 }), id: now, plan: plan.byDay[now] ?? [] } as never);
-  }, [b, loaded, frozen, cards, now, day, plan]);
+  }, [b, loaded, frozen, inPlan, now, day, plan]);
 
   const doneToday = useMemo(() => new Set(Object.values(reviews).filter((r) => r.last === now).map((r) => r.id)), [reviews, now]);
   const todaySessions = sessionsOf(world, now, plan);
@@ -226,9 +229,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (p.sheets?.length) await b!.putMany('sheets', p.sheets as never);
       if (p.days?.length) await b!.putMany('days', p.days as never);
       const saved = (data.settings ?? []).find((x) => x.id === 'main') ?? {};
-      if (p.settings) await b!.put('settings', { ...p.settings, ...saved, id: 'main' } as never);
+      if (p.settings) await b!.put('settings', { ...p.settings, ...saved, id: 'main', ...(p.settings.folders ? { folders: [...settings.folders, ...p.settings.folders.filter((f) => !settings.folders.some((x) => x.id === f.id))] } : {}) } as never);
       // Las fichas, lo último: en cuanto llegan se fija el plan de hoy.
-      await b!.putMany('cards', p.cards.map((c) => (card[c.id]?.flagged && !c.flagged ? { ...c, flagged: card[c.id].flagged } : c)) as never);
+      await b!.putMany('cards', p.cards.map((c) => keepMine(c, card[c.id])) as never);
       return `${fresh} fichas nuevas y ${p.cards.length - fresh} actualizadas.`;
     },
     exportAll: async () => {

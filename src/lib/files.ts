@@ -28,8 +28,11 @@ export function parsePack(text: string): Pack {
 
 /** Para compartir una asignatura: solo las fichas, sin tus notas ni tu calendario. */
 export const sharePack = (s: Subject, cards: Card[]): Pack => ({
-  app: 'estudio', version: 1, subjects: [s], cards: cards.filter((c) => c.subject === s.id && !c.draft).map(({ flagged: _, ...c }) => c),
+  app: 'estudio', version: 1, subjects: [s], cards: cards.filter((c) => c.subject === s.id && !c.draft).map(({ flagged: _, folders: _f, off: _o, ...c }) => c),
 });
+
+/** Al volver a importar una ficha que ya tienes, se queda lo que has puesto tú: la marca, las carpetas y si está descartada. */
+export const keepMine = (c: Card, old?: Card): Card => (old ? { ...c, flagged: c.flagged ?? old.flagged, folders: old.folders ?? c.folders, off: old.off } : c);
 
 /** Archivo de calendario (.ics) para el iPhone. */
 export function toICS(t: Pick<Task, 'id' | 'date' | 'time' | 'title' | 'minutes' | 'note'>): string {

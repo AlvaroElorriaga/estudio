@@ -3,14 +3,14 @@ import { useStore } from '../store/Store';
 import { Thumb } from '../components/Sheets';
 import { Bar, Icon } from '../components/ui';
 import { addDays, DAY1, dayNum, fmtMin, monday, weekday } from '../lib/dates';
-import { streak } from '../lib/plan';
+import { active, streak } from '../lib/plan';
 import { start } from '../lib/session';
 import { KIND_PLURAL, type Kind } from '../types';
 
 export function Progress() {
   const { now, cards, subjects, reviews, days, attempts, plan, settings, saveSettings, card, sheets } = useStore();
   const nav = useNavigate();
-  const live = cards.filter((c) => !c.draft);
+  const live = cards.filter(active);
   const seen = live.filter((c) => reviews[c.id]).length, ok = live.filter((c) => (reviews[c.id]?.n ?? 0) >= settings.minReviews).length;
   const mon = monday(now);
   const wk = Array.from({ length: 7 }, (_, i) => (days[addDays(mon, i)]?.seconds ?? 0) / 60);
