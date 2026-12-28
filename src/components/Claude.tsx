@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '../store/Store';
-import { chatLink, makePdf, MESSAGE, parseReply, question, type Pending } from '../lib/claude';
+import { chatLink, makePdf, MESSAGE, parseReply, question, tidy, unwrap, type Pending } from '../lib/claude';
 import { uid } from '../lib/dates';
 import { pendings, remove, save, useOutbox } from '../lib/outbox';
 import type { Attempt, Card } from '../types';
-import { Icon, Sheet } from './ui';
+import { NoteForm, PasteIdea } from './PostIts';
+import { Icon, Md, Sheet } from './ui';
 
 /** Lee el bloque de Claude y deja cada corrección en su ficha, a falta de la nota final. */
 function useReceive() {
@@ -63,7 +64,8 @@ export function PasteReply({ onDone, primary }: { onDone?: () => void; primary?:
 
 /** Abre un chat de Claude con la ficha ya explicada, para preguntarle dudas. */
 export function AskSheet({ card, answer, missing, onClose }: { card: Card; answer?: string; missing?: string[]; onClose: () => void }) {
-  const { subjects, showToast } = useStore();
+  const { subjects, saveCard, showToast } = useStore();
+  const [hand, setHand] = useState(false); // pegar a mano
   const [doubt, setDoubt] = useState('');
   const msg = question(card, subjects.find((s) => s.id === card.subject)?.name ?? '', { doubt, answer, missing });
   const copy = () => { try { navigator.clipboard.writeText(msg).then(() => showToast('Mensaje copiado'), () => showToast('No se pudo copiar el mensaje')); } catch { showToast('No se pudo copiar el mensaje'); } };
@@ -72,8 +74,13 @@ export function AskSheet({ card, answer, missing, onClose }: { card: Card; answe
       <label className="field">¿Qué no entiendes? (opcional)<textarea id="ask-t" className="input" rows={3} value={doubt} onChange={(e) => setDoubt(e.target.value)} /></label>
       <span className="small muted">Claude recibe {new Intl.ListFormat('es').format(['la pregunta', 'la solución', ...(answer?.trim() ? ['tu respuesta'] : []), ...(missing?.length ? ['tus fallos'] : [])])}.</span>
       <a className="btn primary" href={chatLink(msg)} target="_blank" rel="noopener noreferrer" onClick={copy}><Icon name="chat" size={18} />Abrir chat con Claude</a>
-      <span className="small muted">Si el chat se abre vacío, pega el mensaje: ya está copiado. Al final, Claude te dará la idea general para pegarla en el post-it de la ficha.</span>
+      <span className="small muted">Si el chat se abre vacío, pega el mensaje: ya está copiado.</span>
       <button className="link" onClick={copy}>Copiar solo el mensaje</button>
+      <h2>Después, la idea general</h2>
+      <span className="small muted">Claude la pone al final, en un recuadro. Dale a copiar en ese recuadro, vuelve aquí y pulsa el botón.</span>
+      {card.idea && <div className="postit"><Md>{card.idea}</Md></div>}
+      <PasteIdea card={card} className="btn" onBlocked={() => setHand(true)} />
+      {hand && <NoteForm title="Idea general" hint="Mantén pulsado aquí y elige Pegar" first={card.idea ?? ''} onSave={(t) => void saveCard({ ...card, idea: tidy(unwrap(t)) || undefined })} onClose={() => setHand(false)} />}
     </Sheet>
   );
 }

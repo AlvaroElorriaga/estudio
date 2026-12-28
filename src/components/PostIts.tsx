@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useStore } from '../store/Store';
-import { tidy } from '../lib/claude';
+import { readIdea, tidy, unwrap } from '../lib/claude';
 import { dayLabel, uid } from '../lib/dates';
 import { blocks, carry, lastPending, pendingOf } from '../lib/notes';
 import { PIN, type Card, type Todo } from '../types';
@@ -75,20 +75,33 @@ export function IdeaNote({ card, hide }: { card: Card; hide: boolean }) {
     <section className="postit">
       <div className="between"><b>Idea general</b>{!shut && <button className="edit" aria-label="Escribir la idea general" onClick={() => setEdit(true)}><Icon name="pen" size={18} /></button>}</div>
       {shut ? <button className="hollow" onClick={() => setSeen(true)}>Tapada para que lo intentes antes. Toca para verla.</button>
-        : text ? <Md>{text}</Md> : <button className="hollow" onClick={() => setEdit(true)}>Escribe con tus palabras cómo se hace.</button>}
+        : text ? <Md>{text}</Md> : <><button className="hollow" onClick={() => setEdit(true)}>Escribe con tus palabras cómo se hace.</button><PasteIdea card={card} className="carry" onDone={() => setSeen(true)} onBlocked={() => setEdit(true)} /></>}
     </section>
-    {edit && <NoteForm title="Idea general" hint="Acotar por una función integrable y usar DCT" first={text} onSave={(t) => { setSeen(true); void saveCard({ ...card, idea: tidy(t) || undefined }); }} onClose={() => setEdit(false)} />}
+    {edit && <NoteForm title="Idea general" hint="Acotar por una función integrable y usar DCT" first={text} onSave={(t) => { setSeen(true); void saveCard({ ...card, idea: tidy(unwrap(t)) || undefined }); }} onClose={() => setEdit(false)} />}
   </>;
 }
 
-function NoteForm({ title, tone = '', hint, first, onSave, onClose }: { title: string; tone?: string; hint: string; first: string; onSave: (text: string) => void; onClose: () => void }) {
+/** Pega en el post-it la idea que has copiado del chat de Claude. */
+export function PasteIdea({ card, className, onDone, onBlocked }: { card: Card; className: string; onDone?: () => void; onBlocked: () => void }) {
+  const { saveCard, showToast } = useStore();
+  const paste = async () => {
+    let src = '';
+    try { src = await navigator.clipboard.readText(); } catch { showToast('No se pudo leer lo copiado. Pégala a mano'); onBlocked(); return; }
+    const idea = readIdea(src);
+    if (!idea) { showToast('Primero copia la idea en el chat de Claude'); return; }
+    void saveCard({ ...card, idea }); showToast('Idea guardada en el post-it'); onDone?.();
+  };
+  return <button className={className} onClick={() => void paste()}>{card.idea ? 'Cambiar mi idea por la de Claude' : 'Pegar la idea de Claude'}</button>;
+}
+
+export function NoteForm({ title, tone = '', hint, first, onSave, onClose }: { title: string; tone?: string; hint: string; first: string; onSave: (text: string) => void; onClose: () => void }) {
   const [text, setText] = useState(first);
   const saved = useRef(first), area = useRef<HTMLTextAreaElement>(null);
   // Se guarda al salir del cuadro y al cerrar, para no perder nada.
   const save = () => { if (text !== saved.current) { saved.current = text; onSave(text); } };
   return (
     <Sheet title={title} onClose={() => { save(); onClose(); }}>
-      <textarea id="pi-f" ref={area} className="input" rows={7} aria-label={title} placeholder={hint} value={text} onChange={(e) => setText(e.target.value)} onBlur={save} />
+      <textarea id="pi-f" ref={area} className="input" rows={7} aria-label={title} placeholder={hint} value={text} onChange={(e) => setText(e.target.value.includes('@@@ FIN') ? unwrap(e.target.value) : e.target.value)} onBlur={save} />
       <Symbols area={area} value={text} onChange={setText} />
       <span className="small muted">Una línea que empieza por «- » sale como lista, **así** sale en negrita y las fórmulas van entre signos $.</span>
       {text.trim() && <div className={'postit' + tone}><Md>{text}</Md></div>}

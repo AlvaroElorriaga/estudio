@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatLink, newCode, parseReply, pdf, question, wrap } from './claude';
+import { chatLink, newCode, parseReply, pdf, question, readIdea, unwrap, wrap } from './claude';
 import type { Card } from '../types';
 
 const one = (code: string, extra = '') => `@@@ ${code}
@@ -70,4 +70,25 @@ describe('preguntar dudas a Claude', () => {
     expect(new URL(chatLink(m)).searchParams.get('q')).toBe(m);
     expect(chatLink('á'.repeat(5000))).toBe('https://claude.ai/new');
   });
+});
+
+describe('la idea general para el post-it', () => {
+  const idea = '- **Pista:** hay $f_n\\to f$\n- **Clave:** DCT\n- **Pasos:** acotar → límite';
+  const block = '@@@ IDEA\n' + idea + '\n@@@ FIN';
+  it('la saca del bloque, solo o con toda la respuesta', () => {
+    expect(readIdea(block)).toBe(idea);
+    expect(readIdea(block.replace(/\n/g, '\r\n'))).toBe(idea);
+    expect(readIdea('Mucho texto.\n'.repeat(200) + '```\nx = 1\n```\n\n```text\n' + block + '\n```\nSuerte')).toBe(idea);
+    expect(readIdea('@@@ IDEA\n' + idea)).toBe(idea);
+    expect(readIdea('Hola\n```\n' + idea + '\n```')).toBe(idea);
+    expect(readIdea(idea)).toBe(idea);
+  });
+  it('arregla las fórmulas y no confunde la pregunta ni un texto largo con la idea', () => {
+    expect(readIdea('@@@ IDEA\n- \\(x\\)\n@@@ FIN')).toBe('- $x$');
+    const c = { id: 'a', subject: 's', topic: 't', kind: 'def', title: 'N', front: 'f', back: 'b', keys: [], hints: [], minutes: 1, weight: 1, order: 1, source: 'me' } as Card;
+    expect(question(c, '')).toContain('@@@ IDEA'); expect(question(c, '')).toContain('\\( \\)');
+    expect(readIdea(question(c, 'Medida'))).toBeNull();
+    expect(readIdea('largo '.repeat(300))).toBeNull(); expect(readIdea('  ')).toBeNull();
+  });
+  it('pegada a mano pierde las marcas y conserva lo demás', () => { expect(unwrap('- mía\n' + block)).toBe('- mía\n' + idea + '\n'); });
 });

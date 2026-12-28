@@ -63,12 +63,23 @@ Dentro del bloque: fórmulas LaTeX entre signos $ (o $$ si van aparte), negrita 
 
 /* ---------- Preguntar dudas ---------- */
 
+const ASK = 'Soy estudiante de matemáticas y no entiendo esta pregunta';
+const ASK_IDEA = `IMPORTANTE: termina esta primera respuesta con la IDEA GENERAL del problema, para el post-it de mi ficha. Va en UN SOLO bloque de código (así me sale el botón de copiar), sin nada escrito después, y exactamente con este formato:
+
+@@@ IDEA
+- **Pista:** qué dato del enunciado me dice qué usar
+- **Clave:** el truco o resultado principal
+- **Pasos:** los pasos en orden, separados por →
+@@@ FIN
+
+En español, una o dos frases cortas por línea y sin copiar la solución entera. Las fórmulas, en LaTeX entre signos $ (nunca \\( \\)), y sin títulos con #.`;
+
 /** El mensaje que abre un chat para entender una ficha. */
 export function question(c: Card, subject: string, x: { doubt?: string; answer?: string; missing?: string[] } = {}): string {
   const part = (t: string, s?: string) => (s?.trim() ? `\n\n${t}\n${s.trim()}` : '');
-  return `Soy estudiante de matemáticas y no entiendo esta pregunta${subject ? ` de ${subject}` : ''}, ni siquiera viendo la solución. Explícamela en español, con detalle y paso a paso: primero la idea, luego por qué se da cada paso y qué resultado se usa, y un ejemplo sencillo si ayuda. Deja los términos importantes también en inglés, porque el examen es en inglés. Si la solución tiene algún error, avísame. Después te iré haciendo preguntas.
+  return `${ASK}${subject ? ` de ${subject}` : ''}, ni siquiera viendo la solución. Explícamela en español, con detalle y paso a paso: primero la idea, luego por qué se da cada paso y qué resultado se usa, y un ejemplo sencillo si ayuda. Deja los términos importantes también en inglés, porque el examen es en inglés. Si la solución tiene algún error, avísame. Después te iré haciendo preguntas.
 
-Al final de esta primera respuesta, dame también la IDEA GENERAL del problema en un bloque de código aparte, para copiarla y pegarla en el post-it de mi ficha: en español, de 2 a 4 líneas cortas que empiecen por «- », con qué pista del enunciado me dice qué usar, el truco o resultado clave y los pasos en orden. No copies la solución entera. Dentro del bloque, las fórmulas en LaTeX entre signos $, negrita con ** y sin títulos con #.`
+${ASK_IDEA}`
     + part('LO QUE NO ENTIENDO', x.doubt) + part('PREGUNTA', `${[KIND_LABEL[c.kind], c.ref, c.title].filter(Boolean).join(' · ')}\n${c.front}`)
     + part('SOLUCIÓN DE MI FICHA', c.back) + part('MI RESPUESTA', x.answer) + part('FALLOS QUE ME HAN MARCADO', x.missing?.map((m) => '- ' + m).join('\n'));
 }
@@ -83,6 +94,18 @@ export interface Reply { code: string; score: number; missing: string[]; good: s
 export const tidy = (s: string) => s
   .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$$${m}$$`).replace(/\\\((.+?)\\\)/g, (_, m) => `$${m}$`)
   .replace(/^#{1,6}\s+(.+)$/gm, (_, t: string) => `**${t.replace(/\*\*/g, '')}**`).trim();
+/** Saca la idea general de lo copiado: del bloque, aunque venga toda la respuesta. null: ahí no hay ninguna. */
+export function readIdea(src: string): string | null {
+  const s = src.replace(/\r\n?/g, '\n');
+  // Lo que hay copiado es la pregunta, no la respuesta: su bloque es solo la plantilla.
+  if (s.trimStart().startsWith(ASK)) return null;
+  const own = [...s.matchAll(/^[ \t]*@@@[ \t]*IDEA\b.*\n([\s\S]*?)(?=^[ \t]*(?:@@@|```)|$(?![\s\S]))/gim)].pop()?.[1];
+  const code = [...s.matchAll(/^[ \t]*```.*\n([\s\S]*?)^[ \t]*```/gm)].pop()?.[1];
+  const t = tidy(unwrap(own ?? code ?? s));
+  return t && (own !== undefined || t.length <= 900) ? t : null;
+}
+/** Quita las marcas del bloque si se pega a mano. */
+export const unwrap = (s: string) => s.replace(/^[ \t]*(?:@@@|```).*(?:\n|$)/gm, '');
 const items = (s: string) => {
   const out: string[] = [];
   for (const l of s.split('\n')) {
