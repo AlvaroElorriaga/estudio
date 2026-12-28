@@ -64,6 +64,7 @@ export function Today() {
       {sel === now && <>
         {claude && <Link to="/claude" className="card sheet-open"><Icon name="send" /><span className="grow"><b>Para Claude</b><span className="small muted">{claude}</span></span><Icon name="right" /></Link>}
         {quick.length > 0 && <button className="five" onClick={() => start(nav, '5 minutos', quick)}><Icon name="bolt" size={24} /><span className="grow"><b>¿Tienes 5 minutos?</b><span>{quick.length} fichas cortas, sin papel ni conexión</span></span><Icon name="right" /></button>}
+        <Link to="/ideas" className="card sheet-open"><Icon name="head" /><span className="grow"><b>Repaso de ideas</b><span className="small muted">Lee el problema y piensa cómo se hace</span></span><Icon name="right" /></Link>
         <div className="two">
           <button className="btn" onClick={() => nav('/temas')}><Icon name="cards" size={18} />Elegir tema</button>
           <button className="btn" onClick={() => { replanToday(); showToast('Plan de hoy rehecho'); }}><Icon name="redo" size={18} />Rehacer hoy</button>

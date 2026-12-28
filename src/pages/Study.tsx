@@ -5,6 +5,7 @@ import { CardView } from '../components/CardView';
 import { DocPeek } from '../components/DocPeek';
 import { Bar, Icon } from '../components/ui';
 import { load, store, type Running } from '../lib/session';
+import { record } from '../lib/mock';
 import { useOutbox } from '../lib/outbox';
 import type { Card, Grade } from '../types';
 
@@ -31,9 +32,9 @@ export function Study() {
         <h1>{run.title}, hecho</h1>
         <p className="muted">{!r.length ? 'Todavía sin notas.' : <>{r.length} {r.length === 1 ? 'ficha' : 'fichas'}: {n(2)} bien, {n(1)} regular y {n(0)} mal.</>}</p>
         {undo}
-        {failed.length > 0 && <button className="btn" onClick={() => { const x = { ...run, title: 'Repetir falladas', cards: failed, i: 0, results: {} }; store(x); setRun(x); }}><Icon name="redo" size={18} />Repetir las falladas</button>}
+        {failed.length > 0 && <button className="btn" onClick={() => { const x = { ...run, title: 'Repetir falladas', cards: failed, i: 0, results: {}, mock: undefined }; store(x); setRun(x); }}><Icon name="redo" size={18} />Repetir las falladas</button>}
         {unsent > 0 && <button className="btn" onClick={() => { store(null); nav('/claude', { replace: true }); }}><Icon name="send" size={18} />{unsent === 1 ? 'Enviar 1 a Claude' : `Enviar ${unsent} a Claude`}</button>}
-        <button className="btn primary" onClick={leave}>Terminar</button>
+        <button className="btn primary" onClick={leave}>{run.mock ? 'Ver mi nota' : 'Terminar'}</button>
       </div>
     );
   }
@@ -44,7 +45,12 @@ export function Study() {
     // Si era una tarea tuya con fichas, queda hecha al acabarla.
     if (x.i >= ids.length) tasks.filter((t) => !t.done && t.kind === 'study' && t.date <= now && t.cards?.length && t.cards.every((id) => id in x.results || id === off || card[id]?.off)).forEach((t) => void saveTask({ ...t, done: true }));
   };
-  const onGrade = (g: Grade) => { setGone(null); void grade(c.id, g); settle({ ...run, i: i + 1, results: { ...run.results, [c.id]: g } }); };
+  const onGrade = (g: Grade, score?: number) => {
+    setGone(null); void grade(c.id, g);
+    const m = run.mock && tasks.find((t) => t.id === run.mock);
+    if (m && m.result) void saveTask({ ...m, result: record(m.result, c.id, { grade: g, ...(score === undefined ? {} : { score }) }) });
+    settle({ ...run, i: i + 1, results: { ...run.results, [c.id]: g } });
+  };
   const onOff = () => { setGone(c); settle({ ...run, i: i + 1 }, c.id); };
   // «Dejar para luego»: pasa a la siguiente sin poner nota.
   const onLater = () => { setGone(null); next({ ...run, i: i + 1 }); };

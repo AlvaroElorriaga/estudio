@@ -77,6 +77,17 @@ export interface Task {
   subject?: string;
   /** Fichas que se estudian al abrirla (también en simulacros). */
   cards?: string[];
+  /** Solo en simulacros: lo que salió la última vez. */
+  result?: MockResult;
+}
+
+export interface MockItem { card: string; seconds: number; grade?: Grade; score?: number }
+export interface MockResult {
+  at: string; // ISO, al entregar
+  seconds: number;
+  items: MockItem[];
+  /** Notas de las veces anteriores. */
+  before?: { at: string; score: number }[];
 }
 
 export interface Session {
@@ -115,6 +126,8 @@ export interface Attempt {
   comment: string;
   by?: 'claude'; // sin nada: Gemini
   solution?: string; // la que escribió Claude
+  /** Fallos de «missing» que ya no te pasan. */
+  fixed?: string[];
 }
 
 /** Una hoja escrita a mano. La tinta va aparte (InkPage), para que la app abra rápido. */

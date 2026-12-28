@@ -22,7 +22,7 @@ const SOURCE: Partial<Record<Card['source'], string>> = {
   claude: 'Escrita por Claude, sin comprobar por el profesor.', ai: 'Añadida por la IA: no está en tus apuntes.',
 };
 
-export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card; onGrade?: (g: Grade) => void; onLater?: () => void; onDocs?: () => void; onOff?: () => void }) {
+export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card; onGrade?: (g: Grade, score?: number) => void; onLater?: () => void; onDocs?: () => void; onOff?: () => void }) {
   const { settings, reviews, subjects, now, attempts, saveAttempt, saveCard, saveSheet, sheets, loadInk, showToast } = useStore();
   const sheet = useDraft(card.id);
   const [pad, setPad] = useState(false);
@@ -117,7 +117,7 @@ export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card
     // La hoja queda en tu historial con la nota de hoy.
     const used = (attempt?.sheet && sheets.find((s) => s.id === attempt.sheet)) || sheet;
     if (used) saveSheet({ ...used, done: true, grade: g, ...(res && mode === 'sheet' ? { score } : {}) });
-    onGrade?.(g);
+    onGrade?.(g, res ? score : undefined);
   };
   const discard = () => {
     if (attempt) close(score);

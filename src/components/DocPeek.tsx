@@ -4,7 +4,8 @@ import { useStore } from '../store/Store';
 import { ICON, norm } from '../pages/Docs';
 import { DOC_LABEL, PIN, type StudyDoc } from '../types';
 import { DocView, useDoc, ZOOM } from './DocView';
-import { Badge, Icon, Md } from './ui';
+import { PinText } from './PostIts';
+import { Badge, Icon } from './ui';
 
 /** Consultar tus documentos sin salir de la ficha. Al ocultarlo sigue montado: vuelves a la misma página.
  *  En pantallas anchas se queda al lado; en el móvil ocupa toda la pantalla. */
@@ -35,7 +36,7 @@ export function DocPeek({ topic, open, onClose }: { topic: string; open: boolean
       {d ? <Reader key={d.id} d={d} onBack={() => setId('')} onClose={onClose} /> : <>
         <div className="peek-bar"><b className="grow">Mis esquemas</b><button className="icon-btn" aria-label="Cerrar y volver a la ficha" onClick={onClose}><Icon name="x" /></button></div>
         <div className="peek-body">
-          {pin && <section className="postit pin"><b>Para no olvidar</b><Md>{pin}</Md></section>}
+          {pin && <section className="postit pin"><b>Para no olvidar</b><PinText text={pin} /></section>}
           {docs.length > 6 && <input id="pk-q" className="input" type="search" placeholder="Buscar un documento" aria-label="Buscar documentos" value={q} onChange={(e) => setQ(e.target.value)} />}
           {mine.length > 0 && <section className="stack tight"><h2>De este tema</h2>{rows(mine, false)}</section>}
           {rest.length > 0 && <section className="stack tight"><h2>{mine.length ? 'Los demás' : 'Todos'}</h2>{rows(rest, true)}</section>}

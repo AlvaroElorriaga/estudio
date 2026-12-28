@@ -12,6 +12,8 @@ import { FolderPage } from './pages/FolderPage';
 import { CardPage } from './pages/CardPage';
 import { Study } from './pages/Study';
 import { Mock } from './pages/Mock';
+import { Ideas } from './pages/Ideas';
+import { Fails } from './pages/Fails';
 import { Notes } from './pages/Notes';
 import { Progress } from './pages/Progress';
 import { SheetPage } from './pages/SheetPage';
@@ -29,6 +31,7 @@ export function App() {
   if (!ready) return <div className="center"><img src={import.meta.env.BASE_URL + 'icons/icon-192.png'} alt="" width={72} height={72} style={{ borderRadius: 18 }} /><span className="muted">{error ?? 'Cargando…'}</span></div>;
   if (!demo && !user) return <Login />;
   if (pathname === '/estudiar') return <Study />;
+  if (pathname === '/ideas') return <Ideas />;
   if (pathname.startsWith('/simulacro/')) return <Routes><Route path="/simulacro/:id" element={<Mock />} /></Routes>;
   return (
     <Layout onAdd={() => setAdding(true)}>
@@ -40,6 +43,7 @@ export function App() {
         <Route path="/ficha/:id" element={<CardPage />} />
         <Route path="/apuntes" element={<Notes />} />
         <Route path="/progreso" element={<Progress />} />
+        <Route path="/fallos" element={<Fails />} />
         <Route path="/hojas" element={<Sheets />} />
         <Route path="/hoja/:id" element={<SheetPage />} />
         <Route path="/documentos" element={<Docs />} />

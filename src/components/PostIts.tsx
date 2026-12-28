@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useStore } from '../store/Store';
 import { tidy } from '../lib/claude';
 import { dayLabel, uid } from '../lib/dates';
-import { carry, lastPending, pendingOf } from '../lib/notes';
+import { blocks, carry, lastPending, pendingOf } from '../lib/notes';
 import { PIN, type Card, type Todo } from '../types';
 import { Icon, Md, Sheet, Symbols } from './ui';
 
@@ -51,10 +51,17 @@ function PinNote() {
   return (
     <section className="postit pin">
       <div className="between"><button className="grow" aria-expanded={!shut} onClick={toggle}><b>Para no olvidar</b></button><button className="edit" aria-label="Escribir en «Para no olvidar»" onClick={() => setEdit(true)}><Icon name="pen" size={18} /></button></div>
-      {!shut && (text ? <Md>{text}</Md> : <button className="hollow" onClick={() => setEdit(true)}>Fórmulas y cosas que quieras tener siempre a la vista.</button>)}
+      {!shut && (text ? <PinText text={text} /> : <button className="hollow" onClick={() => setEdit(true)}>Fórmulas y cosas que quieras tener siempre a la vista.</button>)}
       {edit && <NoteForm title="Para no olvidar" tone=" pin" hint={'- Hölder: $\\|fg\\|_1 \\le \\|f\\|_p \\|g\\|_q$'} first={text} onSave={(t) => saveNote({ id: PIN, text: t })} onClose={() => setEdit(false)} />}
     </section>
   );
+}
+
+/** El post-it azul: cada título en negrita abre y cierra su bloque. */
+export const PinText = ({ text }: { text: string }) => <>{blocks(text).map((b, i) => (b.title ? <Fold key={b.title + i} title={b.title} body={b.body} /> : <Md key={i}>{b.body}</Md>))}</>;
+function Fold({ title, body }: { title: string; body: string }) {
+  const [shut, toggle] = useShut('azul:' + title);
+  return <div><button className={'fold' + (shut ? ' shut' : '')} aria-expanded={!shut} onClick={toggle}><Md>{title}</Md><Icon name="right" size={16} /></button>{!shut && <Md>{body}</Md>}</div>;
 }
 
 /** El post-it de una ficha. Al practicar sale tapado, para que no te dé la respuesta. */
