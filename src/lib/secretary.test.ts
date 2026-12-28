@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Card, Kind, Subject, Task } from '../types';
 import { DEFAULT_SETTINGS } from '../types';
 import { layout, toMin } from './agenda';
-import { brief, LATEST, planOf, propose, sessionsOf, slotsOf, wantsCarry, type Order, type Patch, type World } from './secretary';
+import { applyGrade } from './plan';
+import { brief, LATEST, planOf, propose, restOfToday, sessionsOf, slotsOf, wantsCarry, type Order, type Patch, type World } from './secretary';
 
 const kinds: Kind[] = ['def', 'proof', 'exercise'];
 const cards: Card[] = Array.from({ length: 200 }, (_, i) => ({
@@ -145,5 +146,33 @@ describe('secretaria', () => {
     expect(b.text).toContain('Simulacro 1');
     expect(b.text).toContain('(HOY)');
     expect(Object.values(b.ids)).toContain('sim');
+  });
+});
+
+describe('lo que falta para hoy', () => {
+  const graded = (l: string[]) => Object.fromEntries(l.map((id) => [id, applyGrade(id, undefined, 2, '2026-12-22', '2027-01-14', 3)]));
+  const total = (l: { minutes: number }[]) => l.reduce((a, s) => a + s.minutes, 0);
+  it('si el plan se pierde después de hacerlo entero, no pone otro día entero', () => {
+    const w = base(), done = ids(w, w.now), lost = { ...w, reviews: graded(done), days: {} };
+    expect(total(sessionsOf(lost, w.now, planOf(lost)))).toBeGreaterThan(60); // lo que hacía antes
+    const r = restOfToday(lost, 'z');
+    expect(r).toHaveLength(1); expect(r[0].title).toBe('Ya hecho hoy'); expect(r[0].cards.slice().sort()).toEqual(done.slice().sort());
+  });
+  it('también si el plan perdido ya se cambió por otro sin hacer', () => {
+    const w = base(), done = ids(w, w.now), r = graded(done), bad = { ...w, reviews: r, days: {} };
+    const now = { ...bad, days: { [w.now]: { id: w.now, seconds: 0, plan: planOf(bad).byDay[w.now] } } };
+    expect(open(now).length).toBeGreaterThan(0);
+    expect(restOfToday(now, 'z').flatMap((s) => s.cards).every((c) => done.includes(c))).toBe(true);
+  });
+  it('con la mitad hecha, pone solo el resto', () => {
+    const w = base(), first = sessionsOf(w, w.now, planOf(w)), half = first.slice(0, Math.ceil(first.length / 2)), lost = { ...w, reviews: graded(half.flatMap((s) => s.cards)), days: {} };
+    const r = restOfToday(lost, 'z');
+    expect(r[0].title).toBe('Ya hecho hoy'); expect(r.length).toBeGreaterThan(1);
+    expect(total(r)).toBeLessThanOrEqual(total(first) + 3);
+    expect(new Set(r.flatMap((s) => s.cards)).size).toBe(r.flatMap((s) => s.cards).length);
+  });
+  it('con el plan bien y sin nada hecho, reparte lo mismo', () => {
+    const w = base();
+    expect(restOfToday(w, 'z').flatMap((s) => s.cards)).toEqual(ids(w, w.now));
   });
 });

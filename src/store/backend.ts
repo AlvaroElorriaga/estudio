@@ -1,4 +1,4 @@
-import { collection, deleteDoc, doc, getDoc, getDocFromCache, getDocs, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
+import { collection, deleteDoc, deleteField, doc, getDoc, getDocFromCache, getDocFromServer, getDocs, increment, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 
 export type Coll = 'cards' | 'reviews' | 'subjects' | 'tasks' | 'days' | 'attempts' | 'settings' | 'sheets' | 'ink' | 'docs' | 'parts' | 'notes';
@@ -8,6 +8,12 @@ export interface Backend {
   subscribe(coll: Coll, cb: (docs: Doc[]) => void, onError?: (e: Error) => void): () => void;
   put(coll: Coll, d: Doc): Promise<void>;
   putMany(coll: Coll, ds: Doc[], onProgress?: (n: number) => void): Promise<void>;
+  /** Cambia solo esos campos («undefined» lo quita), sin pisar lo que haya guardado otro dispositivo. */
+  patch(coll: Coll, id: string, x: Record<string, unknown>): Promise<void>;
+  /** Suma a un número, también si el de este dispositivo está atrasado. */
+  add(coll: Coll, id: string, field: string, n: number): Promise<void>;
+  /** El documento de verdad, no la copia del dispositivo. Sin conexión, falla. */
+  server(coll: Coll, id: string): Promise<Doc | null>;
   remove(coll: Coll, id: string): Promise<void>;
   /** Un documento suelto. Con «rev», vale la copia del dispositivo si es de esa versión. */
   get(coll: Coll, id: string, rev?: number): Promise<Doc | null>;
@@ -38,6 +44,11 @@ export function firestoreBackend(uid: string): Backend {
         onProgress?.(Math.min(ds.length, i + n));
       }
     },
+    async patch(c, id, x) {
+      await setDoc(doc(col(c), id), { id, ...clean(x), ...Object.fromEntries(Object.keys(x).filter((k) => x[k] === undefined).map((k) => [k, deleteField()])) }, { merge: true });
+    },
+    async add(c, id, field, n) { await setDoc(doc(col(c), id), { id, [field]: increment(n) }, { merge: true }); },
+    async server(c, id) { const s = await getDocFromServer(doc(col(c), id)); return s.exists() ? { ...(s.data() as Doc), id } : null; },
     async remove(c, id) {
       await deleteDoc(doc(col(c), id));
     },
@@ -73,6 +84,9 @@ export function localBackend(): Backend {
       write(c, [...read(c).filter((x) => !ids.has(x.id)), ...ds.map(clean)]);
       onProgress?.(ds.length);
     },
+    async patch(c, id, x) { write(c, [...read(c).filter((y) => y.id !== id), clean({ ...read(c).find((y) => y.id === id), id, ...x })]); },
+    async add(c, id, field, n) { const o = read(c).find((y) => y.id === id); write(c, [...read(c).filter((y) => y.id !== id), { ...o, id, [field]: ((o?.[field] as number) ?? 0) + n }]); },
+    async server(c, id) { return read(c).find((x) => x.id === id) ?? null; },
     async remove(c, id) {
       write(c, read(c).filter((x) => x.id !== id));
     },

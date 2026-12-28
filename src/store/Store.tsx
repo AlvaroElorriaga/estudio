@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth, demoMode } from '../firebase';
 import { firestoreBackend, localBackend, type Backend, type Coll } from './backend';
-import { applyGrade, minutesOn, type Plan } from '../lib/plan';
-import { planOf, replan, sessionsOf, type Patch, type World } from '../lib/secretary';
+import { applyGrade, type Plan } from '../lib/plan';
+import { planOf, restOfToday, sessionsOf, type Patch, type World } from '../lib/secretary';
 import { today } from '../lib/dates';
 import { keepMine } from '../lib/files';
 import { join, localDel, localGet, localPut } from '../lib/docs';
@@ -86,7 +86,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const subjects = useMemo(() => ((data.subjects ?? []) as Subject[]).slice().sort((a, z) => a.order - z.order), [data.subjects]);
   const tasks = useMemo(() => ((data.tasks ?? []) as Task[]).slice().sort((a, z) => (a.date + (a.time ?? '99')).localeCompare(z.date + (z.time ?? '99'))), [data.tasks]);
   const reviews = useMemo(() => byId((data.reviews ?? []) as Review[]), [data.reviews]);
-  const days = useMemo(() => byId((data.days ?? []) as Day[]), [data.days]);
+  // El plan de hoy mientras no se sabe si ya hay uno guardado.
+  const [temp, setTemp] = useState<{ date: string; plan: Session[] } | null>(null);
+  const saved = useMemo(() => byId((data.days ?? []) as Day[]), [data.days]);
+  const days = useMemo(() => (temp?.date === now && !saved[now]?.plan ? { ...saved, [now]: { ...(saved[now] ?? { seconds: 0 }), id: now, plan: temp.plan } } : saved), [saved, temp, now]);
   const attempts = useMemo(() => ((data.attempts ?? []) as Attempt[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.attempts]);
   const sheets = useMemo(() => ((data.sheets ?? []) as InkSheet[]).slice().sort((a, z) => z.at.localeCompare(a.at)), [data.sheets]);
   const notes = useMemo(() => byId((data.notes ?? []) as Note[]), [data.notes]);
@@ -114,23 +117,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const plan = useMemo(() => planOf(world), [inPlan, reviews, subjects, tasks, settings, now, frozen, skippedKey]);
 
   // El plan de hoy se fija al abrir la app, para que no cambie mientras estudias.
-  const freezing = useRef('');
-  useEffect(() => {
-    if (!b || !loaded || frozen || !inPlan.some((c) => !c.draft) || freezing.current === now) return;
-    freezing.current = now;
-    void b.put('days', { ...(day ?? { seconds: 0 }), id: now, plan: plan.byDay[now] ?? [] } as never);
-  }, [b, loaded, frozen, inPlan, now, day, plan]);
-
+  // Antes de guardarlo se mira en el servidor: la copia de este dispositivo puede estar atrasada y pisaría el que hiciste en otro.
   const doneToday = useMemo(() => new Set(Object.values(reviews).filter((r) => r.last === now).map((r) => r.id)), [reviews, now]);
+  const firstPlan = () => {
+    if (frozen) { const have = new Set(frozen.flatMap((s) => s.cards)); if ([...doneToday].every((id) => have.has(id))) return frozen; }
+    return doneToday.size ? restOfToday(world, String(Date.now())) : plan.byDay[now] ?? frozen ?? [];
+  };
+  const latest = useRef({ firstPlan, now, saved }); latest.current = { firstPlan, now, saved };
+  const freezing = useRef(''), hasPlan = !!saved[now]?.plan;
+  useEffect(() => {
+    if (!b || !loaded || hasPlan || !inPlan.some((c) => !c.draft)) return;
+    if (temp?.date !== now) { setTemp({ date: now, plan: latest.current.firstPlan() }); return; }
+    if (freezing.current === now) return;
+    freezing.current = now;
+    b.server('days', now).then((d) => {
+      const x = latest.current;
+      if (!d?.plan && x.now === now && !x.saved[now]?.plan) return b.patch('days', now, { plan: x.firstPlan() });
+    }).catch(() => { freezing.current = ''; }); // sin conexión: se vuelve a mirar más tarde
+  }, [b, loaded, hasPlan, inPlan, now, temp, reviews]);
+
   const todaySessions = sessionsOf(world, now, plan);
 
-  // Varias escrituras seguidas del mismo día no deben pisarse.
+  // Varios cambios seguidos del mismo día no deben pisarse.
   const dayRef = useRef<Record<string, Day>>({});
-  dayRef.current = { ...dayRef.current, ...days };
-  const putDay = (f: (d: Day) => Day, date = now) => {
-    const d = f(dayRef.current[date] ?? { id: date, seconds: 0 });
-    dayRef.current = { ...dayRef.current, [date]: d };
-    void b!.put('days', d as never);
+  dayRef.current = days;
+  /** Guarda solo lo que cambia de un día. */
+  const putDay = (x: Partial<Day>, date = now) => {
+    dayRef.current = { ...dayRef.current, [date]: { ...(dayRef.current[date] ?? { id: date, seconds: 0 }), ...x } };
+    void b!.patch('days', date, x);
   };
 
   const showToast = (t: string) => { setToast(t); setTimeout(() => setToast((x) => (x === t ? null : x)), 2800); };
@@ -200,20 +214,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
       b!.put('docs', { ...d, marks } as never).catch(bad);
     },
-    addSeconds: (n) => putDay((d) => ({ ...d, seconds: Math.round((d.seconds ?? 0) + n) })),
-    skipSession: (id) => putDay((d) => ({ ...d, skipped: [...(d.skipped ?? []), id] })),
-    replanToday: () => {
-      // Lo ya hecho hoy se queda; el resto se vuelve a repartir.
-      const used = todaySessions.filter((s) => s.cards.every((c) => doneToday.has(c))).reduce((a, s) => a + s.minutes, 0)
-        + tasks.filter((t) => t.date === now && t.done && ['study', 'task', 'mock'].includes(t.kind)).reduce((a, t) => a + t.minutes, 0);
-      const sessions = replan(world, minutesOn(settings, now) - used, String(Date.now()));
-      putDay((d) => ({ ...d, plan: sessions, skipped: [] }));
-    },
+    addSeconds: (n) => { void b!.add('days', now, 'seconds', Math.round(n)); },
+    skipSession: (id) => putDay({ skipped: [...(dayRef.current[now]?.skipped ?? []), id] }),
+    // Lo ya hecho hoy se queda; el resto se vuelve a repartir.
+    replanToday: () => putDay({ plan: restOfToday(world, String(Date.now())), skipped: [] }),
     world: () => { const t = new Date(); return { ...world, clock: `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` }; },
     applyPatch: (p) => {
       for (const t of p.put) void b!.put('tasks', t as never);
       for (const id of p.del) void b!.remove('tasks', id);
-      for (const [d, x] of Object.entries(p.days)) putDay((o) => ({ ...o, ...x }), d);
+      for (const [d, x] of Object.entries(p.days)) putDay(x, d);
       if (Object.keys(p.special).length || p.startTime) {
         // «undefined» quita ese día y vuelve al horario normal (al guardar se eliminan los vacíos).
         void saveSettings({ ...(Object.keys(p.special).length ? { special: { ...settings.special, ...p.special } as Record<string, number> } : {}), ...(p.startTime ? { startTime: p.startTime } : {}) });

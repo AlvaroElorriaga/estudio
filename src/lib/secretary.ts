@@ -6,7 +6,7 @@
 import type { Card, Day, Review, Session, Settings, Subject, Task } from '../types';
 import { addDays, dayLabel, diff, fmtMin, longDay } from './dates';
 import { layout, toMin, toTime, type Slot } from './agenda';
-import { buildPlan, minutesOn, type Plan } from './plan';
+import { buildPlan, cost, minutesOn, type Plan } from './plan';
 
 /** A partir de esta hora no se pone estudio. */
 export const LATEST = 23 * 60 + 30;
@@ -51,6 +51,19 @@ export function replan(w: World, minutes: number, stamp: string): Session[] {
     settings: { ...w.settings, special: { ...w.settings.special, [w.now]: Math.max(0, minutes) } },
   });
   return [...all.filter((s) => isDone(w, s)), ...(p.byDay[w.now] ?? []).map((s) => ({ ...s, id: `${s.id}:${stamp}` }))];
+}
+
+/** Lo que falta para hoy contando todo lo que ya has hecho, esté o no en el plan. Así, si el plan se pierde, no te vuelve a poner el día entero. */
+export function restOfToday(w: World, stamp: string): Session[] {
+  const kept = sessionsOf(w, w.now, planOf(w)).filter((s) => isDone(w, s));
+  const tasks = w.tasks.filter((t) => t.date === w.now && t.done && ['study', 'task', 'mock'].includes(t.kind));
+  const seen = new Set([...kept, ...tasks].flatMap((x) => x.cards ?? []));
+  const extra = w.cards.filter((c) => w.reviews[c.id]?.last === w.now && !seen.has(c.id));
+  const extraMin = Math.round(extra.reduce((a, c) => a + cost(c, Math.max(0, w.reviews[c.id].n - 1)), 0));
+  const used = [...kept, ...tasks].reduce((a, x) => a + x.minutes, 0) + extraMin, left = minutesOn(w.settings, w.now) - used;
+  // Por menos de 10 minutos no merece la pena poner nada más.
+  const rest = replan(w, used > 0 && left < 10 ? 0 : left, stamp);
+  return extra.length ? [{ id: `${w.now}:hecho:${stamp}`, title: 'Ya hecho hoy', sub: extra.length === 1 ? '1 ficha' : `${extra.length} fichas`, icon: 'check', minutes: Math.max(1, extraMin), cards: extra.map((c) => c.id) }, ...rest] : rest;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
