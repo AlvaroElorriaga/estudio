@@ -102,3 +102,4 @@ summary{cursor:pointer;min-height:32px}details .md{margin-top:6px}
 .postit .carry{min-height:36px;font-weight:700;font-size:14px;color:var(--ac)}.postit .hollow{min-height:40px;opacity:.8}.postit .edit{margin:-3px -10px -3px 0}
 .fold{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:40px;text-align:left}.fold svg{transform:rotate(90deg)}.fold.shut svg{transform:none}
 .q-on{outline:2px solid var(--ac)}.block-s{display:block}.mark{min-width:40px;text-align:center;font-variant-numeric:tabular-nums}.narrow-col{max-width:720px;margin-inline:auto}.center .field,.center .key{width:100%;text-align:left}
+.sheet-go{display:flex;align-items:center;gap:14px;min-width:0}.chip.step{display:flex;align-items:center;gap:6px;min-height:44px}
