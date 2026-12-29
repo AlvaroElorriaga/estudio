@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decode, encode, erase, H, MAX_POINTS, points, W, type Stroke } from './ink';
+import { bounds, decode, enclosed, encode, erase, H, MAX_POINTS, points, shift, W, type Stroke } from './ink';
 
 const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
 const stroke = (n: number): Stroke => {
@@ -27,5 +27,17 @@ describe('tinta', () => {
     const l = [a, b];
     expect(erase(l, 300, 500, 16)).toBe(l);
     expect(points(l)).toBe(3);
+  });
+  it('el lazo coge lo que rodea y se mueve sin cambiar lo demás', () => {
+    const a: Stroke = { marker: false, color: 1, width: 8, pts: [100, 100, 30, 200, 120, 40] }, b: Stroke = { ...a, pts: [100, 900, 30] }, c: Stroke = { ...a, pts: [150, 150, 30, 900, 150, 30, 950, 150, 30] };
+    const box = [50, 50, 300, 50, 300, 300, 50, 300];
+    expect(enclosed([a, b, c], box)).toEqual([a]); // «c» está casi entero fuera
+    expect(enclosed([a, b, c], [60, 60])).toEqual([]);
+    // Con forma de «U»: lo del hueco no cuenta.
+    expect(enclosed([{ ...a, pts: [150, 50, 9] }, { ...a, pts: [50, 50, 9] }], [0, 0, 100, 0, 100, 200, 200, 200, 200, 0, 300, 0, 300, 300, 0, 300])).toEqual([{ ...a, pts: [50, 50, 9] }]);
+    expect(bounds([a, b])).toEqual([100, 100, 200, 900]);
+    const m = shift(a, -20, 50);
+    expect(m).toEqual({ ...a, pts: [80, 150, 30, 180, 170, 40] });
+    expect(decode(encode([m]))).toEqual([m]);
   });
 });

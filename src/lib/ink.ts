@@ -52,6 +52,31 @@ export function erase(strokes: Stroke[], x: number, y: number, r: number): Strok
   });
   return left.length === strokes.length ? strokes : left;
 }
+/** Trazos rodeados por el lazo (x, y seguidos): los que tienen dentro al menos la mitad de sus puntos. */
+export function enclosed(strokes: Stroke[], loop: number[]): Stroke[] {
+  const n = loop.length;
+  if (n < 6) return [];
+  const inside = (x: number, y: number) => {
+    let r = false;
+    for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+      const ay = loop[i + 1], by = loop[j + 1];
+      if (ay > y !== by > y && x < ((loop[j] - loop[i]) * (y - ay)) / (by - ay) + loop[i]) r = !r;
+    }
+    return r;
+  };
+  return strokes.filter(({ pts }) => {
+    let k = 0;
+    for (let i = 0; i < pts.length; i += 3) if (inside(pts[i], pts[i + 1])) k++;
+    return k > 0 && k * 6 >= pts.length;
+  });
+}
+/** Rectángulo que ocupan los puntos: izquierda, arriba, derecha, abajo. */
+export function bounds(strokes: Stroke[]): [number, number, number, number] {
+  let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+  for (const { pts } of strokes) for (let i = 0; i < pts.length; i += 3) { a = Math.min(a, pts[i]); b = Math.min(b, pts[i + 1]); c = Math.max(c, pts[i]); d = Math.max(d, pts[i + 1]); }
+  return [a, b, c, d];
+}
+export const shift = (s: Stroke, dx: number, dy: number): Stroke => ({ ...s, pts: s.pts.map((v, i) => (i % 3 === 0 ? v + dx : i % 3 === 1 ? v + dy : v)) });
 export const points = (s: Stroke[]) => s.reduce((a, x) => a + x.pts.length / 3, 0);
 
 type Ctx = CanvasRenderingContext2D;
