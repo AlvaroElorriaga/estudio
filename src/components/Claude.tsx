@@ -30,7 +30,8 @@ function useReceive() {
       mine.length && (mine.length === 1 ? 'Corrección guardada.' : `${mine.length} correcciones guardadas.`),
       cut && 'El texto está cortado y falta la última. Copia el bloque entero, hasta «@@@ FIN», o pídele a Claude que siga.',
       lost.length > 0 && `No he podido usar ${lost.join(', ')}: o ya la habías pegado, o se envió desde otro dispositivo, o le falta la nota.`,
-      !mine.length && !cut && !lost.length && 'Ahí no hay ninguna corrección. En Claude, usa el botón de copiar del bloque de código del final.',
+      !mine.length && !cut && !lost.length && (/^[ \t]*@@@[ \t]*IDEA\b/im.test(src) ? 'Eso es la idea general, que se pega después en la ficha. Aquí va el otro recuadro, el de la corrección.'
+        : 'Ahí no hay ninguna corrección. En Claude, usa el botón de copiar del recuadro de la corrección.'),
     ].filter(Boolean).join(' ');
     return { ok: mine.length > 0 && !cut && !lost.length, text };
   };
@@ -62,10 +63,19 @@ export function PasteReply({ onDone, primary }: { onDone?: () => void; primary?:
   </>;
 }
 
+/** Botón para pasar al post-it la idea copiada de Claude. Si no se puede leer lo copiado, se pega a mano. */
+export function IdeaPaste({ card, onDone }: { card: Card; onDone?: () => void }) {
+  const { saveCard } = useStore();
+  const [hand, setHand] = useState(false);
+  return <>
+    <PasteIdea card={card} className="btn" onDone={onDone} onBlocked={() => setHand(true)} />
+    {hand && <NoteForm title="Idea general" hint="Mantén pulsado aquí y elige Pegar" first={card.idea ?? ''} onSave={(t) => void saveCard({ ...card, idea: tidy(unwrap(t)) || undefined })} onClose={() => setHand(false)} />}
+  </>;
+}
+
 /** Abre un chat de Claude con la ficha ya explicada, para preguntarle dudas. */
 export function AskSheet({ card, answer, missing, onClose }: { card: Card; answer?: string; missing?: string[]; onClose: () => void }) {
-  const { subjects, saveCard, showToast } = useStore();
-  const [hand, setHand] = useState(false); // pegar a mano
+  const { subjects, showToast } = useStore();
   const [doubt, setDoubt] = useState('');
   const msg = question(card, subjects.find((s) => s.id === card.subject)?.name ?? '', { doubt, answer, missing });
   const copy = () => { try { navigator.clipboard.writeText(msg).then(() => showToast('Mensaje copiado'), () => showToast('No se pudo copiar el mensaje')); } catch { showToast('No se pudo copiar el mensaje'); } };
@@ -79,8 +89,7 @@ export function AskSheet({ card, answer, missing, onClose }: { card: Card; answe
       <h2>Después, la idea general</h2>
       <span className="small muted">Claude la pone al final, en un recuadro. Dale a copiar en ese recuadro, vuelve aquí y pulsa el botón.</span>
       {card.idea && <div className="postit"><Md>{card.idea}</Md></div>}
-      <PasteIdea card={card} className="btn" onBlocked={() => setHand(true)} />
-      {hand && <NoteForm title="Idea general" hint="Mantén pulsado aquí y elige Pegar" first={card.idea ?? ''} onSave={(t) => void saveCard({ ...card, idea: tidy(unwrap(t)) || undefined })} onClose={() => setHand(false)} />}
+      <IdeaPaste card={card} />
     </Sheet>
   );
 }
@@ -115,7 +124,8 @@ export function ClaudeSheet({ codes, onClose }: { codes: string[]; onClose: () =
     <Sheet title={codes.length === 1 ? 'Corregir con Claude' : `Corregir ${codes.length} con Claude`} onClose={onClose}>
       <div className="hint"><b>1</b><div className="grow stack tight"><span>Copia el mensaje para Claude.</span><button className="btn" onClick={() => void copy()}>Copiar mensaje</button></div></div>
       <div className="hint"><b>2</b><div className="grow stack tight"><span>Comparte el PDF, elige Claude, pega el mensaje y envíalo.</span><button className="btn primary" disabled={!pdf} onClick={() => void share()}><Icon name="upload" size={18} />{pdf ? 'Compartir PDF' : 'Preparando el PDF…'}</button></div></div>
-      <div className="hint"><b>3</b><div className="grow stack tight"><span>Copia el bloque del final de su respuesta y vuelve aquí.</span><PasteReply onDone={onClose} /></div></div>
+      <div className="hint"><b>3</b><div className="grow stack tight"><span>Copia el recuadro de la corrección, al final de su respuesta, y vuelve aquí.</span><PasteReply onDone={onClose} /></div></div>
+      <div className="hint"><b>4</b><div className="grow stack tight"><span>{codes.length === 1 ? 'Copia el otro recuadro, el de la idea general, y pégalo en la ficha, debajo de la nota.' : 'Copia el recuadro de la idea general de cada pregunta y pégalo en su ficha, debajo de la nota.'}</span></div></div>
       {err && <div className="note bad" role="alert">{err}</div>}
       <span className="small muted">Puedes cerrar esto: la respuesta queda guardada en este dispositivo, en «Para Claude», dentro de Hoy.</span>
     </Sheet>

@@ -23,7 +23,13 @@ import { DocPage } from './pages/DocPage';
 import { ClaudePage } from './pages/ClaudePage';
 import { SettingsPage } from './pages/SettingsPage';
 
+/** Los avisos van fuera de las pantallas, para que salgan también al estudiar y en los simulacros. */
 export function App() {
+  const { toast } = useStore();
+  return <><Screen />{toast && <div className="toast" role="status">{toast}</div>}</>;
+}
+
+function Screen() {
   const { ready, user, demo, error } = useStore();
   const { pathname } = useLocation();
   const [adding, setAdding] = useState(false);

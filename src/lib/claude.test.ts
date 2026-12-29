@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatLink, newCode, parseReply, pdf, question, readIdea, unwrap, wrap } from './claude';
+import { chatLink, instructions, newCode, parseReply, pdf, question, readIdea, unwrap, wrap } from './claude';
 import type { Card } from '../types';
 
 const one = (code: string, extra = '') => `@@@ ${code}
@@ -39,6 +39,16 @@ describe('leer la corrección de Claude', () => {
   it('avisa de las que no traen nota y no se inventa nada con otro texto', () => {
     expect(parseReply('@@@ K7CF\nFALLOS:\n- a\n@@@ FIN').bad).toEqual(['K7CF']);
     expect(parseReply('hola')).toEqual({ replies: [], cut: false, bad: [] });
+  });
+  it('la idea general que viene detrás no estorba, aunque esté a medias', () => {
+    for (const end of ['@@@ FIN\n```', '']) {
+      const r = parseReply('```\n' + one('K7CF') + '@@@ FIN\n```\nIdea:\n```\n@@@ IDEA\n- **Pista:** x\n' + end);
+      expect(r.replies.map((x) => x.code)).toEqual(['K7CF']); expect(r.bad).toEqual([]); expect(r.cut).toBe(false);
+      expect(r.replies[0].solution).not.toContain('Pista');
+    }
+  });
+  it('se pide la corrección y la idea en bloques distintos', () => {
+    for (const n of [1, 3]) { const t = instructions(n); expect(t.indexOf('@@@ IDEA')).toBeGreaterThan(t.indexOf('@@@ CÓDIGO')); expect(t).toContain('OTRO bloque'); }
   });
   it('acepta «ninguno», negritas en los títulos y otros estilos de fórmula', () => {
     const [r] = parseReply('@@@ k7cf\r\n**NOTA:** 10/10\r\n**FALLOS:**\r\n- Ninguno\r\nSOLUCIÓN:\r\n## Paso 1\r\nSea \\(x\\) y \\[y\\]\r\n@@@ FIN').replies;
@@ -89,6 +99,12 @@ describe('la idea general para el post-it', () => {
     expect(question(c, '')).toContain('@@@ IDEA'); expect(question(c, '')).toContain('\\( \\)');
     expect(readIdea(question(c, 'Medida'))).toBeNull();
     expect(readIdea('largo '.repeat(300))).toBeNull(); expect(readIdea('  ')).toBeNull();
+  });
+  it('la saca de una corrección entera, pero no coge la corrección ni elige entre varias ideas', () => {
+    const fix = '```\n' + one('K7CF') + '@@@ FIN\n```\n';
+    expect(readIdea(fix + '```\n' + block + '\n```')).toBe(idea);
+    expect(readIdea(fix)).toBeNull(); expect(readIdea('@@@ K7CF\nNOTA: 5\n@@@ FIN')).toBeNull();
+    expect(readIdea(block + '\n' + block.replace('DCT', 'Fatou'))).toBeNull();
   });
   it('pegada a mano pierde las marcas y conserva lo demás', () => { expect(unwrap('- mía\n' + block)).toBe('- mía\n' + idea + '\n'); });
 });

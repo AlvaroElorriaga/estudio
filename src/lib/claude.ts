@@ -30,7 +30,16 @@ export const fresh = (a: Attempt) => !!a.open && Date.now() - Date.parse(a.at) <
 
 /* ---------- Lo que se le pide a Claude ---------- */
 
-export const MESSAGE = 'Corrige las respuestas de este PDF siguiendo las instrucciones de su primera página. Al final, dame el bloque de código para pegar en Estudio.';
+/** El bloque de la idea general, para el post-it de la ficha. */
+const IDEA = `@@@ IDEA
+- **Pista:** qué dato del enunciado me dice qué usar
+- **Clave:** el truco o resultado principal
+- **Pasos:** los pasos en orden, separados por →
+@@@ FIN
+
+En español, una o dos frases cortas por línea y sin copiar la solución entera. Las fórmulas, en LaTeX entre signos $ (nunca \\( \\)), y sin títulos con #.`;
+
+export const MESSAGE = 'Corrige las respuestas de este PDF siguiendo las instrucciones de su primera página. Al final, dame el bloque de código con la corrección y, en otro aparte, el de la idea general, para pegarlos en Estudio.';
 
 export const instructions = (n: number) => `Soy estudiante de matemáticas y preparo un examen escrito en inglés. Este PDF tiene ${n === 1 ? 'una pregunta' : n + ' preguntas'} con mi respuesta. Corrígeme como un profesor estricto pero justo.
 
@@ -43,7 +52,7 @@ CÓMO CORREGIR
 
 QUÉ ME DEVUELVES
 1. La corrección explicada en español${n === 1 ? ', con la solución completa paso a paso' : ', pregunta por pregunta. Aquí no escribas las soluciones: van solo en el bloque'}.
-2. Al final, UN SOLO bloque de código con ${n === 1 ? 'la pregunta' : 'todas las preguntas seguidas'}, exactamente con este formato. El código de 4 caracteres es el que sale en la cabecera de cada pregunta:
+2. Después, UN SOLO bloque de código con la corrección de ${n === 1 ? 'la pregunta' : 'todas las preguntas seguidas'}, exactamente con este formato. El código de 4 caracteres es el que sale en la cabecera de cada pregunta:
 
 @@@ CÓDIGO
 NOTA: 6.5
@@ -59,20 +68,18 @@ SOLUCION:
 la solución completa y correcta, paso a paso, en inglés
 @@@ FIN
 
-Dentro del bloque: fórmulas LaTeX entre signos $ (o $$ si van aparte), negrita con **, listas con «- », sin títulos con # y sin comillas de código. «@@@ FIN» va una sola vez, al final de todo. Si una lista está vacía, deja solo su título.`;
+Dentro del bloque: fórmulas LaTeX entre signos $ (o $$ si van aparte), negrita con **, listas con «- », sin títulos con # y sin comillas de código. «@@@ FIN» va una sola vez, al final del bloque. Si una lista está vacía, deja solo su título.
+
+3. Para terminar, la IDEA GENERAL ${n === 1 ? 'del problema, para el post-it de mi ficha. Va en OTRO bloque de código, separado del anterior' : 'de cada problema, para el post-it de cada ficha. Va en OTRO bloque de código, uno por pregunta y nunca juntas, con el código y el título de la pregunta escritos justo encima, fuera del bloque'} (así me sale el botón de copiar), exactamente con este formato:
+
+${IDEA}`;
 
 /* ---------- Preguntar dudas ---------- */
 
 const ASK = 'Soy estudiante de matemáticas y no entiendo esta pregunta';
 const ASK_IDEA = `IMPORTANTE: termina esta primera respuesta con la IDEA GENERAL del problema, para el post-it de mi ficha. Va en UN SOLO bloque de código (así me sale el botón de copiar), sin nada escrito después, y exactamente con este formato:
 
-@@@ IDEA
-- **Pista:** qué dato del enunciado me dice qué usar
-- **Clave:** el truco o resultado principal
-- **Pasos:** los pasos en orden, separados por →
-@@@ FIN
-
-En español, una o dos frases cortas por línea y sin copiar la solución entera. Las fórmulas, en LaTeX entre signos $ (nunca \\( \\)), y sin títulos con #.`;
+${IDEA}`;
 
 /** El mensaje que abre un chat para entender una ficha. */
 export function question(c: Card, subject: string, x: { doubt?: string; answer?: string; missing?: string[] } = {}): string {
@@ -94,12 +101,16 @@ export interface Reply { code: string; score: number; missing: string[]; good: s
 export const tidy = (s: string) => s
   .replace(/\\\[([\s\S]+?)\\\]/g, (_, m) => `$$${m}$$`).replace(/\\\((.+?)\\\)/g, (_, m) => `$${m}$`)
   .replace(/^#{1,6}\s+(.+)$/gm, (_, t: string) => `**${t.replace(/\*\*/g, '')}**`).trim();
-/** Saca la idea general de lo copiado: del bloque, aunque venga toda la respuesta. null: ahí no hay ninguna. */
+/** Saca la idea general de lo copiado: del bloque, aunque venga toda la respuesta. null: ahí no hay ninguna, o hay varias y no se sabe cuál. */
 export function readIdea(src: string): string | null {
   const s = src.replace(/\r\n?/g, '\n');
   // Lo que hay copiado es la pregunta, no la respuesta: su bloque es solo la plantilla.
   if (s.trimStart().startsWith(ASK)) return null;
-  const own = [...s.matchAll(/^[ \t]*@@@[ \t]*IDEA\b.*\n([\s\S]*?)(?=^[ \t]*(?:@@@|```)|$(?![\s\S]))/gim)].pop()?.[1];
+  const ideas = [...s.matchAll(/^[ \t]*@@@[ \t]*IDEA\b.*\n([\s\S]*?)(?=^[ \t]*(?:@@@|```)|$(?![\s\S]))/gim)];
+  if (ideas.length > 1) return null;
+  const own = ideas[0]?.[1];
+  // Un bloque de corrección no es una idea.
+  if (own === undefined && /^[ \t]*@@@[ \t]*(?!FIN\b)\w/im.test(s)) return null;
   const code = [...s.matchAll(/^[ \t]*```.*\n([\s\S]*?)^[ \t]*```/gm)].pop()?.[1];
   const t = tidy(unwrap(own ?? code ?? s));
   return t && (own !== undefined || t.length <= 900) ? t : null;
@@ -123,7 +134,7 @@ export function parseReply(src: string): { replies: Reply[]; cut: boolean; bad: 
   let cut = false;
   for (let i = 1; i < parts.length; i += 2) {
     const code = parts[i].toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (code === 'FIN' || !code) continue;
+    if (code === 'FIN' || !code || code.startsWith('IDEA')) continue; // la idea se pega aparte, en su ficha
     if (i + 2 >= parts.length) { cut = true; continue; }
     const f: Record<string, string> = {};
     let at = '';
@@ -222,7 +233,7 @@ async function imagePage(src: string, title: string): Promise<Page> {
 }
 
 export async function makePdf(list: Pending[], card: Record<string, Card>, subject: (c: Card) => string): Promise<File> {
-  const pages = textPages([{ t: list.length === 1 ? 'Corrige mi respuesta' : `Corrige mis ${list.length} respuestas`, size: 40, bold: true }, { t: instructions(list.length), size: 23, gap: 22 }]);
+  const pages = textPages([{ t: list.length === 1 ? 'Corrige mi respuesta' : `Corrige mis ${list.length} respuestas`, size: 40, bold: true }, { t: instructions(list.length), size: 20, gap: 18 }]);
   for (const [i, p] of list.entries()) {
     const c = card[p.card];
     if (!c) continue;

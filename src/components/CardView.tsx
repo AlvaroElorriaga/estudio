@@ -9,7 +9,7 @@ import { decode, toJpeg } from '../lib/ink';
 import { applyGrade } from '../lib/plan';
 import { isKey } from '../lib/key';
 import { GRADES, KIND_LABEL, type Attempt, type Card, type Grade } from '../types';
-import { AskSheet, ClaudeSheet } from './Claude';
+import { AskSheet, ClaudeSheet, IdeaPaste } from './Claude';
 import { FolderSheet } from './FolderSheet';
 import { Pad, useDraft } from './Pad';
 import { IdeaNote } from './PostIts';
@@ -41,6 +41,7 @@ export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card
   const waiting = useOutbox().find((p) => p.card === card.id);
   const [send, setSend] = useState(false);
   const [ask, setAsk] = useState(false);
+  const [ideaIn, setIdeaIn] = useState(''); // corrección de la que ya has pegado la idea
   const [filing, setFiling] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState<Attempt | null>(null);
@@ -147,7 +148,7 @@ export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card
           <Md>{card.front}</Md>
         </section>
 
-        {!card.draft && <IdeaNote card={card} hide={!!onGrade && !open} />}
+        {!card.draft && <IdeaNote card={card} hide={!!onGrade && !open && !res} />}
 
         {card.hints.length > 0 && !open && <section className="card stack">
           <div className="between"><h2>Pistas</h2>{hints < card.hints.length && <button className="link" onClick={() => setHints(hints + 1)}>{hints ? 'Otra pista' : 'Dame una pista'}</button>}</div>
@@ -189,6 +190,7 @@ export function CardView({ card, onGrade, onLater, onDocs, onOff }: { card: Card
           {res.english.length > 0 && <div><b className="small">Tu inglés</b>{res.english.map((m, i) => <div key={i} className="small">{m}</div>)}</div>}
           {res.comment && <Md className="muted">{res.comment}</Md>}
           {attempt?.solution && <details><summary><b>Solución de Claude</b></summary><Md>{attempt.solution}</Md></details>}
+          {attempt?.by === 'claude' && ideaIn !== attempt.id && <div className="stack tight"><b className="small">Idea general</b><span className="small muted">Claude la da en otro recuadro, al final. Cópialo, vuelve aquí y pulsa el botón.</span><IdeaPaste card={card} onDone={() => setIdeaIn(attempt.id)} /></div>}
           <span className="small muted">La IA se puede equivocar. La nota la decides tú.</span>
         </section>}
         {res && <>{claude}{waitingNote}</>}
